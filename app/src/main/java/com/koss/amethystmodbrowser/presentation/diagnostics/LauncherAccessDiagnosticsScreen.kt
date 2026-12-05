@@ -636,7 +636,8 @@ private fun discoverProviderReport(context: android.content.Context): String {
             appendLine("  package: ${provider.packageName}")
             appendLine("  authority: ${provider.authority}")
             appendLine("  class: ${provider.providerClass}")
-            appendLine("  permission: ${provider.permission ?: "не задано"}")
+            appendLine("  read permission: ${provider.readPermission ?: "не задано"}")
+            appendLine("  write permission: ${provider.writePermission ?: "не задано"}")
         }
         append("Всего найдено: ${providers.size}")
     }
