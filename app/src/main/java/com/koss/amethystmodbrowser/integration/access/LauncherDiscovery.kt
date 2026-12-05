@@ -18,7 +18,8 @@ data class DocumentsProviderCandidate(
     val packageName: String,
     val authority: String,
     val providerClass: String,
-    val permission: String?
+    val readPermission: String?,
+    val writePermission: String?
 )
 
 object LauncherDiscovery {
@@ -69,7 +70,8 @@ object LauncherDiscovery {
                     packageName = provider.packageName,
                     authority = authority,
                     providerClass = provider.name,
-                    permission = provider.permission
+                    readPermission = provider.readPermission,
+                    writePermission = provider.writePermission
                 )
             }
             .distinctBy { it.authority }
