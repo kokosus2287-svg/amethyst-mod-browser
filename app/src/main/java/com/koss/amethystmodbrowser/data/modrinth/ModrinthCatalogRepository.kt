@@ -136,6 +136,15 @@ class ModrinthCatalogRepository : ModCatalogRepository {
         }.distinct().sorted()
     }
 
+    override suspend fun getLoaders(): Result<List<String>> = requestResult {
+        val json = getJsonArray("https://api.modrinth.com/v2/tag/loader")
+        buildList {
+            for (i in 0 until json.length()) {
+                json.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+            }
+        }.distinct().sorted()
+    }
+
     override suspend fun getLicenses(): Result<List<Pair<String, String>>> = requestResult {
         val json = getJsonArray("https://api.modrinth.com/v2/tag/license")
         buildList {
