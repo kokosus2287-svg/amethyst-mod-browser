@@ -22,12 +22,17 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                 facets += listOf("project_type:mod")
                 query.gameVersion?.takeIf { it.isNotBlank() }?.let { facets += listOf("versions:$it") }
                 query.loader?.takeIf { it.isNotBlank() && it != "UNKNOWN" }?.let { facets += listOf("categories:$it") }
+                if (query.categories.isNotEmpty()) facets += query.categories.map { "categories:$it" }
+                query.clientSide?.takeIf { it.isNotBlank() }?.let { facets += listOf("client_side:$it") }
+                query.serverSide?.takeIf { it.isNotBlank() }?.let { facets += listOf("server_side:$it") }
+                query.openSource?.let { facets += listOf("open_source:$it") }
+                query.license?.takeIf { it.isNotBlank() }?.let { facets += listOf("license:$it") }
                 append(URLEncoder.encode(
                     org.json.JSONArray().apply {
                         facets.forEach { facet -> put(org.json.JSONArray().put(facet.first())) }
                     }.toString(), "UTF-8"
                 ))
-                append("&index=relevance&limit=${query.limit.coerceIn(1, 100)}&offset=${query.offset.coerceAtLeast(0)}")
+                append("&index=${query.sortOrder}&limit=${query.limit.coerceIn(1, 100)}&offset=${query.offset.coerceAtLeast(0)}")
             }
             val q = query.text.trim().takeIf { it.isNotEmpty() }?.let {
                 "&query=${URLEncoder.encode(it, "UTF-8")}"
@@ -62,7 +67,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
         if (platform != ModPlatform.MODRINTH) return Result.failure(
             UnsupportedOperationException("Пока подключён только Modrinth")
         )
-        return search(ModSearchQuery("", platform, gameVersion, loader, limit, offset))
+        return search(ModSearchQuery(text = "", platform = platform, gameVersion = gameVersion, loader = loader, limit = limit, offset = offset))
     }
 
     override suspend fun getVersions(project: ModProject): Result<List<ModVersion>> =
@@ -115,6 +120,30 @@ class ModrinthCatalogRepository : ModCatalogRepository {
     override suspend fun getGameVersions(): Result<List<String>> = requestResult {
         val json = getJsonArray("https://api.modrinth.com/v2/tag/game_version")
         buildList { for (i in 0 until json.length()) json.optJSONObject(i)?.optString("version")?.takeIf { it.isNotBlank() }?.let(::add) }
+    }
+
+    override suspend fun getCategories(): Result<List<String>> = requestResult {
+        val json = getJsonArray("https://api.modrinth.com/v2/tag/category")
+        buildList {
+            for (i in 0 until json.length()) {
+                val item = json.optJSONObject(i) ?: continue
+                if (item.optString("project_type") == "mod") {
+                    item.optString("name").takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        }.distinct().sorted()
+    }
+
+    override suspend fun getLicenses(): Result<List<Pair<String, String>>> = requestResult {
+        val json = getJsonArray("https://api.modrinth.com/v2/tag/license")
+        buildList {
+            for (i in 0 until json.length()) {
+                val item = json.optJSONObject(i) ?: continue
+                val id = item.optString("short").ifBlank { item.optString("id") }
+                val name = item.optString("name").ifBlank { id }
+                if (id.isNotBlank()) add(id to name)
+            }
+        }.distinctBy { it.first }.sortedBy { it.second }
     }
 
     override suspend fun getProjectDescription(project: ModProject): Result<String> = requestResult {
