@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.koss.amethystmodbrowser.integration.access.SafGameDirectoryScanner
+import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import com.koss.amethystmodbrowser.presentation.GameProfilesSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,6 +72,12 @@ fun GameProfilesScreen() {
                 onSuccess = { "Сканирование завершено. Найдено сборок: ${it.size}." },
                 onFailure = { "Ошибка сканирования: ${it.message}" }
             )
+            result.exceptionOrNull()?.let { error ->
+                ProjectJournal.log(
+                    context, "ERROR", "Game scanner", "Scan failed",
+                    "rootUri=$uri; message=${error.message}", error
+                )
+            }
             busy = false
         }
     }
@@ -89,6 +96,7 @@ fun GameProfilesScreen() {
             }
             GameProfilesSession.treeUri = uri
             prefs.edit().putString(TREE_URI_KEY, uri.toString()).apply()
+            ProjectJournal.log(context, component = "Folder access", event = "SAF tree selected", details = "uri=$uri; returnedFlags=$flags; persistableFlags=$accessFlags")
             scan(uri)
         } else {
             GameProfilesSession.scanMessage = "Выбор папки отменён."
