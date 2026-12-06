@@ -205,7 +205,7 @@ object SafGameDirectoryScanner {
 
         fabricOrQuiltVersion.find(versionId.lowercase())?.groupValues?.getOrNull(1)?.let { return it }
         minecraftAtStart.find(versionId)?.groupValues?.getOrNull(1)?.let { return it }
-        Regex("""^forge-(\\d+\\.\\d+(?:\\.\\d+)?)(?:-|$)""")
+        Regex("""^forge-(\d+\.\d+(?:\.\d+)?)(?:-|$)""")
             .find(versionId.lowercase())?.groupValues?.getOrNull(1)?.let { return it }
 
         // NeoForge version 21.4.x corresponds to Minecraft 1.21.4; older
