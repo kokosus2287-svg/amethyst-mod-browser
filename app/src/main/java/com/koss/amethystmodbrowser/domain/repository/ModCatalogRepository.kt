@@ -15,7 +15,6 @@ data class ModSearchQuery(
 
 interface ModCatalogRepository {
     suspend fun search(query: ModSearchQuery): Result<List<ModProject>>
-
     suspend fun getPopular(
         platform: ModPlatform,
         gameVersion: String? = null,
@@ -23,6 +22,6 @@ interface ModCatalogRepository {
         offset: Int = 0,
         limit: Int = 20
     ): Result<List<ModProject>>
-
     suspend fun getVersions(project: ModProject): Result<List<ModVersion>>
+    suspend fun getProjectDescription(project: ModProject): Result<String>
 }
