@@ -6,38 +6,25 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.documentfile.provider.DocumentFile
+import coil.compose.AsyncImage
 import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import com.koss.amethystmodbrowser.data.modrinth.ModrinthCatalogRepository
 import com.koss.amethystmodbrowser.domain.model.ModLoader
+import com.koss.amethystmodbrowser.domain.model.ModPlatform
 import com.koss.amethystmodbrowser.domain.model.ModProject
+import com.koss.amethystmodbrowser.domain.model.ModVersion
 import com.koss.amethystmodbrowser.domain.repository.ModSearchQuery
 import com.koss.amethystmodbrowser.integration.access.DiscoveredGameDirectory
 import com.koss.amethystmodbrowser.integration.access.SafGameDirectoryScanner
@@ -48,6 +35,7 @@ import kotlinx.coroutines.withContext
 
 private const val ACCESS_PREFS = "launcher_access_diagnostics"
 private const val TREE_URI_KEY = "last_tree_uri"
+private val loaderOptions = listOf("Любой", "Fabric", "Forge", "NeoForge", "Quilt")
 
 @Composable
 fun ModrinthBrowserScreen() {
@@ -59,103 +47,224 @@ fun ModrinthBrowserScreen() {
 
     var treeUri by remember { mutableStateOf(prefs.getString(TREE_URI_KEY, null)?.let(Uri::parse)) }
     var gameDirectories by remember { mutableStateOf<List<DiscoveredGameDirectory>>(emptyList()) }
-    var selectedDirectoryId by remember { mutableStateOf<String?>(null) }
+    var selectedDirectoryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var searchText by remember { mutableStateOf("") }
     var gameVersion by remember { mutableStateOf("") }
     var loader by remember { mutableStateOf("Любой") }
     var projects by remember { mutableStateOf<List<ModProject>>(emptyList()) }
-    var status by remember { mutableStateOf("Выбери общую папку Amethyst, затем найди сборки.") }
+    var selectedProject by remember { mutableStateOf<ModProject?>(null) }
+    var projectBody by remember { mutableStateOf("") }
+    var versions by remember { mutableStateOf<List<ModVersion>>(emptyList()) }
+    var selectedVersion by remember { mutableStateOf<ModVersion?>(null) }
+    var favorites by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showFilters by remember { mutableStateOf(false) }
+    var showFolderSettings by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Выбери папку Amethyst или начни поиск модов.") }
     var busy by remember { mutableStateOf(false) }
+    var detailTab by remember { mutableStateOf("Описание") }
 
-    val folderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
-        if (uri == null) {
-            status = "Выбор папки отменён."
-        } else {
+        if (uri == null) status = "Выбор папки отменён." else {
             val flags = result.data?.flags ?: 0
-            val accessFlags = flags and (
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
+            val accessFlags = flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             val persisted = runCatching {
-                if (accessFlags != 0) {
-                    context.contentResolver.takePersistableUriPermission(uri, accessFlags)
-                    true
-                } else false
+                if (accessFlags != 0) context.contentResolver.takePersistableUriPermission(uri, accessFlags)
+                accessFlags != 0
             }.getOrDefault(false)
             treeUri = uri
             prefs.edit().putString(TREE_URI_KEY, uri.toString()).apply()
-            status = if (persisted) "Доступ к общей папке сохранён." else
-                "Папка выбрана, но постоянное разрешение не подтверждено."
-            scanDirectories(context, uri, scope, { busy = it }, { found, message ->
+            status = if (persisted) "Доступ к общей папке сохранён." else "Папка выбрана, постоянный доступ не подтверждён."
+            scanDirectories(context, uri, scope, { busy = it }) { found, message ->
                 gameDirectories = found
-                selectedDirectoryId = found.firstOrNull()?.id
+                selectedDirectoryIds = emptySet()
                 status = message
-            })
+            }
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Modrinth", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Пока подключён только каталог Modrinth. Установка выполняется в выбранную игровую папку через выданный SAF-доступ.",
-            style = MaterialTheme.typography.bodyMedium
-        )
-
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("1. Общая папка Amethyst", style = MaterialTheme.typography.titleMedium)
-                Button(onClick = {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
-                        )
-                    }
-                    folderPicker.launch(intent)
-                }) { Text(if (treeUri == null) "Выбрать папку Amethyst" else "Изменить доступную папку") }
-                Text(
-                    treeUri?.toString() ?: "Папка ещё не выбрана",
-                    style = MaterialTheme.typography.bodySmall
+    fun runSearch(popular: Boolean = false) {
+        busy = true
+        scope.launch {
+            val result = catalog.search(
+                ModSearchQuery(
+                    text = if (popular) "" else searchText,
+                    gameVersion = gameVersion.trim().ifBlank { null },
+                    loader = loaderToApi(loader),
+                    limit = 30
                 )
-                OutlinedButton(
-                    enabled = treeUri != null && !busy,
-                    onClick = {
-                        val uri = treeUri ?: return@OutlinedButton
-                        scanDirectories(context, uri, scope, { busy = it }, { found, message ->
-                            gameDirectories = found
-                            if (selectedDirectoryId !in found.map { it.id }) {
-                                selectedDirectoryId = found.firstOrNull()?.id
-                            }
-                            status = message
-                        })
-                    }
-                ) { Text("Повторно найти сборки") }
+            )
+            projects = result.getOrElse {
+                status = "Ошибка Modrinth: ${it.message}"
+                emptyList()
+            }
+            status = if (result.isSuccess) "Найдено модов: ${projects.size}" else status
+            ProjectJournal.append(context, "Поиск Modrinth", "Запрос='${searchText.ifBlank { "популярные моды" }}'; результатов=${projects.size}")
+            busy = false
+        }
+    }
 
-                if (gameDirectories.isEmpty()) {
-                    Text("Сборки пока не обнаружены. Поиск проверяет вложенные игровые папки, а не только .minecraft.")
-                } else {
-                    Text("Найдено игровых папок: ${gameDirectories.size}")
-                    gameDirectories.forEach { item ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(
-                                selected = selectedDirectoryId == item.id,
-                                onClick = { selectedDirectoryId = item.id }
-                            )
+    fun openProject(project: ModProject) {
+        selectedProject = project
+        detailTab = "Описание"
+        projectBody = project.description
+        versions = emptyList()
+        selectedVersion = null
+        busy = true
+        scope.launch {
+            val descriptionResult = catalog.getProjectDescription(project)
+            projectBody = descriptionResult.getOrElse { project.description }
+            val versionResult = catalog.getVersions(project)
+            versions = versionResult.getOrElse { emptyList() }
+                .sortedByDescending { compatibility(it, gameVersion, loader) == true }
+            status = if (versionResult.isSuccess) "Версий найдено: ${versions.size}" else "Ошибка загрузки версий: ${versionResult.exceptionOrNull()?.message}"
+            busy = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (selectedProject == null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
+                TextButton(onClick = { showFolderSettings = !showFolderSettings }) { Text("Сборки") }
+            }
+            if (showFolderSettings) {
+                Card {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Папка Amethyst и сборки", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = {
+                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+                            }
+                            folderPicker.launch(intent)
+                        }) { Text(if (treeUri == null) "Выбрать папку Amethyst" else "Изменить папку") }
+                        OutlinedButton(enabled = treeUri != null && !busy, onClick = {
+                            treeUri?.let { uri -> scanDirectories(context, uri, scope, { busy = it }) { found, message ->
+                                gameDirectories = found
+                                selectedDirectoryIds = selectedDirectoryIds.intersect(found.map { it.id }.toSet())
+                                status = message
+                            } }
+                        }) { Text("Найти сборки") }
+                        if (gameDirectories.isEmpty()) Text("Сборки не найдены.")
+                        gameDirectories.forEach { directory ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = directory.id in selectedDirectoryIds,
+                                    onCheckedChange = { checked ->
+                                        selectedDirectoryIds = if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
+                                        if (selectedDirectoryIds.isNotEmpty()) {
+                                            gameVersion = ""
+                                            loader = "Любой"
+                                        }
+                                    }
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(directory.name)
+                                    Text(directory.evidence, style = MaterialTheme.typography.bodySmall)
+                                    Text(if (directory.modsDirectory == null) "mods будет создана при установке" else "mods найдена", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = searchText, onValueChange = { searchText = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Название мода") }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = gameVersion, onValueChange = { gameVersion = it },
+                    enabled = selectedDirectoryIds.isEmpty(),
+                    modifier = Modifier.weight(1f), singleLine = true,
+                    label = { Text("Версия Minecraft (необязательно)") }
+                )
+                var loaderExpanded by remember { mutableStateOf(false) }
+                Box {
+                    OutlinedButton(enabled = selectedDirectoryIds.isEmpty(), onClick = { loaderExpanded = true }) { Text(loader) }
+                    DropdownMenu(expanded = loaderExpanded, onDismissRequest = { loaderExpanded = false }) {
+                        loaderOptions.forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = { loader = option; loaderExpanded = false })
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(enabled = !busy, onClick = { runSearch() }) { Text("Найти") }
+                OutlinedButton(enabled = !busy, onClick = { runSearch(popular = true) }) { Text("Популярные") }
+                OutlinedButton(onClick = { showFilters = true }) { Text("Фильтры") }
+            }
+            Text("Совместимость со сборками: ${if (selectedDirectoryIds.isEmpty()) "не выбраны" else selectedDirectoryIds.size}", style = MaterialTheme.typography.bodySmall)
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(status, style = MaterialTheme.typography.bodySmall)
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(projects, key = { it.platformProjectId }) { project ->
+                    Card(onClick = { openProject(project) }) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(52.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(item.name, style = MaterialTheme.typography.bodyLarge)
-                                Text(item.evidence, style = MaterialTheme.typography.bodySmall)
-                                Text(
-                                    if (item.modsDirectory == null) "Папки mods пока нет — будет создана при установке"
-                                    else "Папка mods найдена",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                                Text(project.title, style = MaterialTheme.typography.titleMedium)
+                                Text(project.description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                                Text("Загрузки: ${project.downloads}", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            val project = selectedProject!!
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { selectedProject = null; selectedVersion = null }) { Text("← Назад к поиску") }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = {
+                    val id = project.platformProjectId
+                    favorites = if (id in favorites) favorites - id else favorites + id
+                }) { Text(if (project.platformProjectId in favorites) "★ В избранном" else "☆ Избранное") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(76.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(project.title, style = MaterialTheme.typography.headlineSmall)
+                    Text(project.description, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Button(
+                enabled = !busy && selectedDirectoryIds.isNotEmpty() && versions.any { compatibility(it, gameVersion, loader) == true },
+                onClick = {
+                    val latest = versions.firstOrNull { compatibility(it, gameVersion, loader) == true }
+                    if (latest != null) installVersion(context, scope, installer, latest, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Скачать последнюю подходящую") }
+            TabRow(selectedTabIndex = if (detailTab == "Описание") 0 else 1) {
+                listOf("Описание", "Версии").forEachIndexed { index, tab ->
+                    Tab(selected = detailTab == tab, onClick = { detailTab = tab }, text = { Text(tab) })
+                }
+            }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (detailTab == "Описание") {
+                Text(projectBody.ifBlank { "Описание отсутствует." }, modifier = Modifier.verticalScroll(rememberScrollState()))
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(versions, key = { it.platformFileId }) { version ->
+                        val compatible = compatibility(version, gameVersion, loader)
+                        Card {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(version.versionName, style = MaterialTheme.typography.titleMedium)
+                                        Text("${version.gameVersions.joinToString()} • ${version.loaders.joinToString { it.name.lowercase() }}", style = MaterialTheme.typography.bodySmall)
+                                        Text(if (compatible == true) "Совместима" else "Несовместима или совместимость не подтверждена", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Button(enabled = compatible == true && selectedDirectoryIds.isNotEmpty() && !busy, onClick = {
+                                        installVersion(context, scope, installer, version, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                                    }) { Text("Скачать") }
+                                }
+                                TextButton(onClick = { selectedVersion = version }) { Text("Подробнее о версии") }
                             }
                         }
                     }
@@ -163,158 +272,108 @@ fun ModrinthBrowserScreen() {
             }
         }
 
-        Card {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("2. Поиск модов", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
-                    value = searchText,
-                    onValueChange = { searchText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Название мода") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = gameVersion,
-                    onValueChange = { gameVersion = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Версия Minecraft (например, 1.21.1)") },
-                    singleLine = true
-                )
-                OutlinedTextField(
-                    value = loader,
-                    onValueChange = { loader = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Загрузчик: Любой / fabric / forge / neoforge / quilt") },
-                    singleLine = true
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy, onClick = {
-                        busy = true
-                        scope.launch {
-                            val selectedLoader = loader.trim().lowercase().takeIf {
-                                it in setOf("fabric", "forge", "neoforge", "quilt")
-                            }
-                            val result = catalog.search(
-                                ModSearchQuery(
-                                    text = searchText,
-                                    gameVersion = gameVersion.trim().ifBlank { null },
-                                    loader = selectedLoader,
-                                    limit = 30
-                                )
-                            )
-                            projects = result.getOrElse {
-                                status = "Ошибка Modrinth: ${it.message}"
-                                emptyList()
-                            }
-                            if (projects.isNotEmpty()) {
-                                status = "Найдено модов: ${projects.size}"
-                                ProjectJournal.append(
-                                    context,
-                                    "Поиск Modrinth",
-                                    "Запрос='${searchText.ifBlank { "популярные моды" }}'; результатов=${projects.size}; проекты=" +
-                                        projects.joinToString { "${it.title} (${it.platformProjectId})" }
-                                )
-                            } else if (result.isSuccess) {
-                                status = "Ничего не найдено."
-                                ProjectJournal.append(context, "Поиск Modrinth", "Запрос='$searchText'; результатов=0")
-                            }
-                            busy = false
-                        }
-                    }) { Text("Найти") }
-                    OutlinedButton(enabled = !busy, onClick = {
-                        searchText = ""
-                        busy = true
-                        scope.launch {
-                            val result = catalog.getPopular(
-                                com.koss.amethystmodbrowser.domain.model.ModPlatform.MODRINTH,
-                                gameVersion.trim().ifBlank { null },
-                                loader.trim().lowercase().takeIf { it in setOf("fabric", "forge", "neoforge", "quilt") },
-                                limit = 30
-                            )
-                            projects = result.getOrElse {
-                                status = "Ошибка Modrinth: ${it.message}"
-                                emptyList()
-                            }
-                            status = if (result.isSuccess) "Популярные моды: ${projects.size}" else status
-                            busy = false
-                        }
-                    }) { Text("Популярные") }
-                }
-            }
-        }
-
-        if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
-            CircularProgressIndicator()
-            Text("Выполняется операция…", Modifier.padding(start = 12.dp))
-        }
-        Text(status, style = MaterialTheme.typography.bodyMedium)
-
-        projects.forEach { project ->
-            Card {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(project.title, style = MaterialTheme.typography.titleMedium)
-                    Text(project.description, style = MaterialTheme.typography.bodySmall)
-                    Text("Загрузки: ${project.downloads}", style = MaterialTheme.typography.labelMedium)
-                    HorizontalDivider()
-                    Button(
-                        enabled = !busy && selectedDirectoryId != null,
-                        onClick = {
-                            val target = gameDirectories.firstOrNull { it.id == selectedDirectoryId }?.directory
-                            if (target == null) {
-                                status = "Сначала выбери игровую папку."
-                                return@Button
-                            }
-                            busy = true
-                            scope.launch {
-                                status = "Получаю версии ${project.title}…"
-                                val versionsResult = catalog.getVersions(project)
-                                val versions = versionsResult.getOrElse {
-                                    status = "Не удалось получить версии: ${it.message}"
-                                    busy = false
-                                    return@launch
-                                }
-                                val requestedLoader = when (loader.trim().lowercase()) {
-                                    "fabric" -> ModLoader.FABRIC
-                                    "forge" -> ModLoader.FORGE
-                                    "neoforge" -> ModLoader.NEOFORGE
-                                    "quilt" -> ModLoader.QUILT
-                                    else -> null
-                                }
-                                val requestedGame = gameVersion.trim()
-                                val compatible = versions.filter { version ->
-                                    (requestedGame.isBlank() || requestedGame in version.gameVersions) &&
-                                        (requestedLoader == null || requestedLoader in version.loaders)
-                                }
-                                val chosen = compatible.firstOrNull()
-                                if (chosen == null) {
-                                    status = "Подходящая версия не найдена. Проверь версию Minecraft и загрузчик."
-                                    busy = false
-                                    return@launch
-                                }
-                                status = "Скачиваю ${chosen.fileName}…"
-                                val installed = installer.downloadAndInstall(chosen, target)
-                                installed.onSuccess { result ->
-                                    status = "Установлено: ${result.fileName} (${result.bytes} байт)"
-                                    ProjectJournal.append(
-                                        context,
-                                        "Установка мода",
-                                        "Проект='${project.title}' id=${project.platformProjectId}; версия='${chosen.versionName}'; файл='${result.fileName}'; SHA-256=${result.sha256}; папка='${target.uri}'"
-                                    )
-                                }.onFailure {
-                                    status = "Ошибка установки: ${it.message}"
-                                    ProjectJournal.append(context, "Ошибка установки", "${project.title}: ${it.message}")
-                                }
-                                busy = false
-                            }
-                        }
-                    ) { Text("Установить последнюю подходящую") }
-                }
-            }
-        }
-
-        OutlinedButton(onClick = { ProjectJournal.share(context) }) {
+        Spacer(Modifier.height(2.dp))
+        OutlinedButton(onClick = { ProjectJournal.share(context) }, modifier = Modifier.fillMaxWidth()) {
             Text("Экспортировать журнал текстом")
         }
+    }
+
+    if (showFilters) {
+        AlertDialog(
+            onDismissRequest = { showFilters = false },
+            title = { Text("Фильтры") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Совместимость со сборками", style = MaterialTheme.typography.titleSmall)
+                    gameDirectories.forEach { directory ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = directory.id in selectedDirectoryIds, onCheckedChange = { checked ->
+                                selectedDirectoryIds = if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
+                                if (selectedDirectoryIds.isNotEmpty()) { gameVersion = ""; loader = "Любой" }
+                            })
+                            Text(directory.name)
+                        }
+                    }
+                    Text("Версия Minecraft и загрузчик доступны вручную, если сборки не выбраны.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showFilters = false }) { Text("Готово") } }
+        )
+    }
+
+    selectedVersion?.let { version ->
+        AlertDialog(
+            onDismissRequest = { selectedVersion = null },
+            title = { Text(version.versionName) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Версия мода: ${version.versionNumber}")
+                    Text("Minecraft: ${version.gameVersions.joinToString().ifBlank { "не указана" }}")
+                    Text("Загрузчики: ${version.loaders.joinToString { it.name }.ifBlank { "не указаны" }}")
+                    Text("Тип: ${version.releaseType} • ${version.datePublished}")
+                    HorizontalDivider()
+                    Text("Изменения этой версии", style = MaterialTheme.typography.titleSmall)
+                    Text(version.changelog.ifBlank { "Разработчик не добавил changelog." })
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = compatibility(version, gameVersion, loader) == true && selectedDirectoryIds.isNotEmpty() && !busy,
+                    onClick = {
+                        val chosen = version
+                        selectedVersion = null
+                        installVersion(context, scope, installer, chosen, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                    }
+                ) { Text("Скачать эту версию") }
+            },
+            dismissButton = { TextButton(onClick = { selectedVersion = null }) { Text("Закрыть") } }
+        )
+    }
+}
+
+private fun loaderToApi(value: String): String? = when (value.lowercase()) {
+    "fabric" -> "fabric"
+    "forge" -> "forge"
+    "neoforge" -> "neoforge"
+    "quilt" -> "quilt"
+    else -> null
+}
+
+private fun compatibility(version: ModVersion, gameVersion: String, loader: String): Boolean? {
+    val gameOk = gameVersion.isBlank() || gameVersion in version.gameVersions
+    val selectedLoader = loaderToApi(loader)?.let { it.uppercase() }
+    val loaderOk = selectedLoader == null || version.loaders.any { it.name == selectedLoader }
+    if (version.gameVersions.isEmpty() || version.loaders.isEmpty()) return null
+    return gameOk && loaderOk
+}
+
+private fun installVersion(
+    context: Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    installer: ModDownloadInstaller,
+    version: ModVersion,
+    directories: List<DiscoveredGameDirectory>,
+    selectedIds: Set<String>,
+    setBusy: (Boolean) -> Unit,
+    setStatus: (String) -> Unit
+) {
+    val targets = directories.filter { it.id in selectedIds }
+    if (targets.isEmpty()) { setStatus("Сначала выбери сборку."); return }
+    setBusy(true)
+    scope.launch {
+        var successCount = 0
+        for (target in targets) {
+            val result = withContext(Dispatchers.IO) { installer.downloadAndInstall(version, target.directory) }
+            result.onSuccess {
+                successCount++
+                ProjectJournal.append(context, "Установка мода", "Версия='${version.versionName}'; файл='${it.fileName}'; папка='${target.uri}'")
+            }.onFailure {
+                ProjectJournal.append(context, "Ошибка установки", "${version.fileName}: ${it.message}")
+                setStatus("Ошибка установки в ${target.name}: ${it.message}")
+            }
+        }
+        setStatus("Установлено в сборки: $successCount из ${targets.size}.")
+        setBusy(false)
     }
 }
 
@@ -327,21 +386,13 @@ private fun scanDirectories(
 ) {
     setBusy(true)
     scope.launch {
-        val result = withContext(Dispatchers.IO) {
-            runCatching { SafGameDirectoryScanner.scan(context, uri) }
-        }
+        val result = withContext(Dispatchers.IO) { runCatching { SafGameDirectoryScanner.scan(context, uri) } }
         val found = result.getOrElse { emptyList() }
         val message = result.fold(
             onSuccess = { "Сканирование завершено. Найдено игровых папок: ${it.size}." },
             onFailure = { "Ошибка сканирования: ${it.message}" }
         )
-        if (found.isNotEmpty()) {
-            ProjectJournal.append(
-                context,
-                "Сканирование игровых папок",
-                "Найдено=${found.size}; ${found.joinToString { it.name + " (" + it.directory.uri + ")" }}"
-            )
-        }
+        if (found.isNotEmpty()) ProjectJournal.append(context, "Сканирование игровых папок", "Найдено=${found.size}; ${found.joinToString { it.name }}")
         onComplete(found, message)
         setBusy(false)
     }
