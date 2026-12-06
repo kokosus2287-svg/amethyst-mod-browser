@@ -49,6 +49,7 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
     var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
     var destination by remember { mutableStateOf(MainDestination.DISCOVER) }
     var settingsPage by remember { mutableStateOf("root") }
+    var journalFullscreen by remember { mutableStateOf(false) }
     var curseForgeKey by remember { mutableStateOf(prefs.getString("curseforge_api_key", "").orEmpty()) }
 
     val scheme = if (darkTheme) {
@@ -67,14 +68,20 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
         Surface(Modifier.fillMaxSize()) {
             Scaffold(
                 bottomBar = {
-                    NavigationBar {
-                        MainDestination.entries.forEach { item ->
-                            NavigationBarItem(
-                                selected = destination == item,
-                                onClick = { destination = item; settingsPage = "root" },
-                                icon = {},
-                                label = { Text(item.label) }
-                            )
+                    if (!(destination == MainDestination.SETTINGS && settingsPage == "journal" && journalFullscreen)) {
+                        NavigationBar {
+                            MainDestination.entries.forEach { item ->
+                                NavigationBarItem(
+                                    selected = destination == item,
+                                    onClick = {
+                                        destination = item
+                                        settingsPage = "root"
+                                        journalFullscreen = false
+                                    },
+                                    icon = {},
+                                    label = { Text(item.label) }
+                                )
+                            }
                         }
                     }
                 }
@@ -116,9 +123,11 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
-                        "journal" -> Column(Modifier.fillMaxSize().padding(contentPadding)) {
-                            TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
-                            DiagnosticsJournalScreen()
+                        "journal" -> Column(Modifier.fillMaxSize().padding(if (journalFullscreen) androidx.compose.foundation.layout.PaddingValues(0.dp) else contentPadding)) {
+                            if (!journalFullscreen) {
+                                TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
+                            }
+                            DiagnosticsJournalScreen(onFullScreenChange = { journalFullscreen = it })
                         }
                         "amethyst" -> Column(Modifier.fillMaxSize().padding(contentPadding)) {
                             TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
