@@ -708,7 +708,7 @@ fun ModrinthBrowserScreen() {
                                             level = if (result.isSuccess) "INFO" else "WARN",
                                             component = "Mod installer",
                                             event = "Saved version reused",
-                                            details = "project=${project.title}; sha256=${artifact.sha256}; target=${destination.name}; result=${status}",
+                                            details = "project=${selectedProject?.title}; sha256=${artifact.sha256}; target=${destination.name}; result=${status}",
                                             error = result.exceptionOrNull()
                                         )
                                         busy = false
