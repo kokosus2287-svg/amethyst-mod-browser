@@ -51,8 +51,6 @@ class SafGameDirectoryScannerTest {
     fun vanillaVersionHasNoModLoader() {
         assertNull(SafGameDirectoryScanner.detectLoader("1.21.1", null))
     }
-}
-
 
     @Test
     fun vanillaIsDistinctWhenVersionMetadataIsReadable() {
