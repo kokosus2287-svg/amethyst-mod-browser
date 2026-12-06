@@ -31,6 +31,7 @@ import com.koss.amethystmodbrowser.presentation.builds.GameProfilesScreen
 import com.koss.amethystmodbrowser.presentation.catalog.ModrinthBrowserScreen
 import com.koss.amethystmodbrowser.presentation.diagnostics.DiagnosticsJournalScreen
 import com.koss.amethystmodbrowser.presentation.diagnostics.LauncherAccessDiagnosticsScreen
+import com.koss.amethystmodbrowser.presentation.library.ModLibraryScreen
 
 private enum class MainDestination(val label: String) {
     DISCOVER("Обзор"),
@@ -92,6 +93,9 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
                     }
                     MainDestination.BUILDS -> Box(Modifier.fillMaxSize().padding(contentPadding)) {
                         GameProfilesScreen()
+                    }
+                    MainDestination.LIBRARY -> Box(Modifier.fillMaxSize().padding(contentPadding)) {
+                        ModLibraryScreen()
                     }
                     MainDestination.SETTINGS -> when (settingsPage) {
                         "journal" -> Column(Modifier.fillMaxSize().padding(contentPadding)) {
