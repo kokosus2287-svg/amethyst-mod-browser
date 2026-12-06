@@ -132,6 +132,10 @@ fun ModrinthBrowserScreen() {
         loadingMore = false
         hasMore = false
         nextOffset = 0
+        ProjectJournal.log(
+            context, component = "Modrinth", event = "Search started",
+            details = "query='${searchText.ifBlank { "popular mods" }}'; popular=$popular; version=$gameVersion; loader=$loader; selectedBuilds=$selectedDirectoryIds"
+        )
         scope.launch {
             searchListState.scrollToItem(0)
             val result = catalog.search(buildSearchQuery(popular, 0))
@@ -718,6 +722,10 @@ private fun installVersion(
         .distinctBy { it.directory.uri.toString() }
     if (targets.isEmpty()) { setStatus("Сначала выбери сборку."); return }
     setBusy(true)
+    ProjectJournal.log(
+        context, component = "Installer", event = "Installation started",
+        details = "modVersion=${version.versionName}; file=${version.fileName}; targets=${targets.map { it.name + ":" + it.directory.uri }}"
+    )
     scope.launch {
         var successCount = 0
         for (target in targets) {
