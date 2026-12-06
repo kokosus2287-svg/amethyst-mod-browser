@@ -2,7 +2,7 @@ package com.koss.amethystmodbrowser.domain.model
 
 enum class ModPlatform { MODRINTH, CURSEFORGE }
 
-enum class ModLoader { FABRIC, FORGE, NEOFORGE, QUILT, UNKNOWN }
+enum class ModLoader { FABRIC, FORGE, NEOFORGE, QUILT, VANILLA, UNKNOWN }
 
 data class ModProject(
     val platform: ModPlatform,
