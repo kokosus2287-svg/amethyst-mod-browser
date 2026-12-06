@@ -7,9 +7,7 @@ import org.junit.Test
 class ModJarMetadataParserTest {
     @Test
     fun parsesFabricMetadata() {
-        val result = ModJarMetadataParser.parseJson(
-            """{"id":"sodium","name":"Sodium","version":"0.6.0"}"""
-        )
+        val result = ModJarMetadataParser.parseJson("""{"id":"sodium","name":"Sodium","version":"0.6.0"}""")
         assertEquals("sodium", result.modId)
         assertEquals("Sodium", result.displayName)
         assertEquals("0.6.0", result.version)
@@ -28,11 +26,9 @@ class ModJarMetadataParserTest {
 
     @Test
     fun parsesForgeTomlMetadata() {
-        val result = ModJarMetadataParser.parseToml(
-            """modId="jei"
+        val result = ModJarMetadataParser.parseToml("""modId="jei"
 displayName="Just Enough Items"
-version="19.0.0""""
-        )
+version="19.0.0"""")
         assertEquals("jei", result.modId)
         assertEquals("Just Enough Items", result.displayName)
         assertEquals("19.0.0", result.version)
@@ -40,14 +36,8 @@ version="19.0.0""""
 
     @Test
     fun ignoresUnexpandedVersionPlaceholder() {
-        val result = ModJarMetadataParser.parseJson(
-            """{"id":"example","name":"Example","version":"${'}"""
-        )
-        assertNull(result.version)
-    }
-}
-}{version}"}"""
-        )
+        val placeholder = "$" + "{version}"
+        val result = ModJarMetadataParser.parseJson("""{"id":"example","name":"Example","version":"$placeholder"}""")
         assertNull(result.version)
     }
 }
