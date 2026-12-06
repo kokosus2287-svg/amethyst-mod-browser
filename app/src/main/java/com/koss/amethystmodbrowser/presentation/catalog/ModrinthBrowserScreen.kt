@@ -16,6 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -280,7 +282,9 @@ fun ModrinthBrowserScreen() {
         } else {
             val project = selectedProject!!
             Column(
-                Modifier.fillMaxSize().padding(16.dp).verticalScroll(scrollState),
+                Modifier.fillMaxSize().padding(16.dp)
+                    .nestedScroll(rememberNestedScrollInteropConnection())
+                    .verticalScroll(scrollState),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -738,9 +742,8 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
         update = { webView ->
             // Compose may recompose while the user scrolls. Reloading identical HTML
             // resets the WebView's internal scroll position, so only load changed content.
-            val contentKey = html.hashCode()
-            if (webView.tag != contentKey) {
-                webView.tag = contentKey
+            if (webView.tag != html) {
+                webView.tag = html
                 webView.loadDataWithBaseURL("https://cdn.modrinth.com/", html, "text/html", "UTF-8", null)
             }
         }
