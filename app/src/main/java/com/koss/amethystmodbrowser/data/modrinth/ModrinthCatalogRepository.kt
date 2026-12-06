@@ -133,4 +133,5 @@ class ModrinthCatalogRepository : ModCatalogRepository {
         } finally {
             connection.disconnect()
         }
-    }}
+    }
+}
