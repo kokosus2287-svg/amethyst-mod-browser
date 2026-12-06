@@ -537,6 +537,7 @@ fun ModrinthBrowserScreen() {
                             }
                         }
                     }
+                    if (platform == ModPlatform.MODRINTH) {
                     HorizontalDivider()
                     Text("Категории", style = MaterialTheme.typography.titleSmall)
                     if (categoryOptions.isEmpty()) Text("Категории загружаются или недоступны.")
@@ -610,6 +611,9 @@ fun ModrinthBrowserScreen() {
                                 DropdownMenuItem(text = { Text(option.second) }, onClick = { sortOrder = option.first; sortExpanded = false })
                             }
                         }
+                    }
+                    } else {
+                        Text("Дополнительные фильтры категорий, сторон и лицензий доступны только в Modrinth.")
                     }
                 }
             },
