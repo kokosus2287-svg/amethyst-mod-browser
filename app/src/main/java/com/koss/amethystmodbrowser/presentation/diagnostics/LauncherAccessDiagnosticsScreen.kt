@@ -483,7 +483,7 @@ fun LauncherAccessDiagnosticsScreen(
                         isBusy = true
                         val snapshot = withContext(Dispatchers.IO) { AccessPathProbe.inspect(path) }
                         directPathReport = AccessPathProbe.format(snapshot)
-                        ProjectJournal.log(context, level = if (snapshot.readable) "INFO" else "WARN", component = "Folder access", event = "Direct path inspected", details = "path=$path; result=$directPathReport")
+                        ProjectJournal.log(context, level = if (snapshot.canRead && snapshot.listingSucceeded) "INFO" else "WARN", component = "Folder access", event = "Direct path inspected", details = "path=$path; result=$directPathReport")
                         isBusy = false
                     }
                 }
