@@ -2,12 +2,14 @@ package com.koss.amethystmodbrowser.data.library
 
 import android.content.Context
 import androidx.documentfile.provider.DocumentFile
+import com.koss.amethystmodbrowser.domain.model.ModPlatform
 import com.koss.amethystmodbrowser.domain.model.ModVersion
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
@@ -41,6 +43,21 @@ class ModVersionStore(context: Context) {
 
     @Synchronized
     fun list(): List<StoredModArtifact> = readIndex().values.sortedByDescending { it.importedAt }
+
+    @Synchronized
+    fun findByPlatformVersion(platform: ModPlatform, projectId: String, fileId: String): StoredModArtifact? =
+        readIndex().values.firstOrNull {
+            it.platform == platform.name && it.projectId == projectId && it.platformFileId == fileId
+        }
+
+    @Synchronized
+    fun installedVersions(platform: ModPlatform, projectId: String): List<StoredModArtifact> =
+        readIndex().values
+            .filter {
+                it.platform == platform.name && it.projectId == projectId &&
+                    it.installedBuildIds.isNotEmpty() && File(objects, "${it.sha256}.jar").isFile
+            }
+            .sortedByDescending { it.importedAt }
 
     @Synchronized
     fun importFromBuild(file: DocumentFile, buildId: String, buildName: String): StoredModArtifact {
@@ -86,29 +103,63 @@ class ModVersionStore(context: Context) {
         writeIndex(entries)
     }
 
+    /**
+     * Copies a known version to a build. Prefer its original mods/ file when that
+     * source build is still available; use the private archive as a fallback.
+     */
     @Synchronized
-    fun installToBuild(artifact: StoredModArtifact, gameDirectory: DocumentFile, buildId: String): String {
+    fun installToBuild(
+        artifact: StoredModArtifact,
+        gameDirectory: DocumentFile,
+        buildId: String,
+        sourceBuildDirectory: DocumentFile? = null
+    ): String {
         require(gameDirectory.isDirectory && gameDirectory.canWrite()) {
             "Нет доступа на запись в выбранную сборку"
         }
-        val source = File(objects, "${artifact.sha256}.jar")
-        check(source.isFile && sha256(source) == artifact.sha256) {
-            "Оригинал в хранилище отсутствует или повреждён"
-        }
+        val expectedHash = artifact.sha256
         val mods = gameDirectory.findFile("mods")?.takeIf { it.isDirectory }
             ?: gameDirectory.createDirectory("mods")
             ?: error("Не удалось создать папку mods")
-        val existing = mods.findFile(artifact.fileName)
-        check(existing == null) {
-            "Файл ${artifact.fileName} уже существует. Он не был перезаписан."
+
+        val sourceMods = sourceBuildDirectory?.findFile("mods")?.takeIf { it.isDirectory }
+        val sourceInMods = sourceMods?.findFile(artifact.fileName)?.takeIf { it.isFile }
+        val sourceStream: () -> InputStream = if (
+            sourceInMods != null &&
+            appContext.contentResolver.openInputStream(sourceInMods.uri)?.use(::sha256) == expectedHash
+        ) {
+            { appContext.contentResolver.openInputStream(sourceInMods.uri) ?: error("Не удалось прочитать исходный JAR") }
+        } else {
+            val archived = File(objects, "$expectedHash.jar")
+            check(archived.isFile && sha256(archived) == expectedHash) {
+                "Оригинал отсутствует или повреждён и в исходной сборке, и в хранилище"
+            }
+            { archived.inputStream() }
         }
+
+        // If this exact content already exists in the destination, do not create a duplicate.
+        mods.listFiles().firstOrNull { candidate ->
+            candidate.isFile && candidate.name?.endsWith(".jar", ignoreCase = true) == true &&
+                runCatching {
+                    appContext.contentResolver.openInputStream(candidate.uri)?.use(::sha256) == expectedHash
+                }.getOrDefault(false)
+        }?.let { existing ->
+            markInstalled(expectedHash, buildId)
+            return existing.name ?: artifact.fileName
+        }
+
+        val existingByName = mods.findFile(artifact.fileName)
+        check(existingByName == null) {
+            "Файл ${artifact.fileName} уже существует в выбранной сборке и содержит другую версию. Он не перезаписан."
+        }
+
         val destination = mods.createFile("application/java-archive", artifact.fileName)
             ?: error("Не удалось создать JAR в папке mods")
         try {
             appContext.contentResolver.openOutputStream(destination.uri, "wt")?.use { output ->
-                source.inputStream().use { it.copyTo(output) }
+                sourceStream().use { input -> input.copyTo(output) }
             } ?: error("Не удалось открыть файл назначения")
-            markInstalled(artifact.sha256, buildId)
+            markInstalled(expectedHash, buildId)
             return artifact.fileName
         } catch (error: Exception) {
             destination.delete()
@@ -151,7 +202,7 @@ class ModVersionStore(context: Context) {
             sha256 = hash,
             fileName = fileName,
             sizeBytes = destination.length(),
-            displayName = metadata.displayName ?: version?.let { it.versionName }?.takeIf { it.isNotBlank() }
+            displayName = metadata.displayName ?: version?.versionName?.takeIf { it.isNotBlank() }
                 ?: fileName.removeSuffix(".jar"),
             modId = metadata.modId,
             modVersion = metadata.version ?: version?.versionNumber,
@@ -170,17 +221,15 @@ class ModVersionStore(context: Context) {
         return entry
     }
 
-    private fun inspectJar(file: File): ModJarMetadata {
-        return runCatching {
+    private fun inspectJar(file: File): ModJarMetadata =
+        runCatching {
             ZipFile(file).use { zip ->
-                val jsonEntries = listOf("fabric.mod.json", "quilt.mod.json")
-                for (path in jsonEntries) {
+                for (path in listOf("fabric.mod.json", "quilt.mod.json")) {
                     val entry = zip.getEntry(path) ?: continue
                     val text = zip.getInputStream(entry).bufferedReader().use { it.readText().take(256 * 1024) }
                     return@use ModJarMetadataParser.parseJson(text, quilt = path == "quilt.mod.json")
                 }
-                val tomlEntries = listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml")
-                for (path in tomlEntries) {
+                for (path in listOf("META-INF/neoforge.mods.toml", "META-INF/mods.toml")) {
                     val entry = zip.getEntry(path) ?: continue
                     val text = zip.getInputStream(entry).bufferedReader().use { it.readText().take(256 * 1024) }
                     return@use ModJarMetadataParser.parseToml(text)
@@ -188,7 +237,6 @@ class ModVersionStore(context: Context) {
                 ModJarMetadata(null, null, null)
             }
         }.getOrDefault(ModJarMetadata(null, null, null))
-    }
 
     private fun readIndex(): MutableMap<String, StoredModArtifact> {
         if (!index.isFile) return linkedMapOf()
@@ -206,18 +254,19 @@ class ModVersionStore(context: Context) {
                 fileName = item.optString("fileName"),
                 sizeBytes = item.optLong("sizeBytes"),
                 displayName = item.optString("displayName"),
-                modId = item.optString("modId").takeIf(String::isNotBlank),
-                modVersion = item.optString("modVersion").takeIf(String::isNotBlank),
+                modId = item.optString("modId").takeIf { it.isNotBlank() && it != "null" },
+                modVersion = item.optString("modVersion").takeIf { it.isNotBlank() && it != "null" },
                 source = item.optString("source", "unknown"),
-                originBuildId = item.optString("originBuildId").takeIf(String::isNotBlank),
-                originBuildName = item.optString("originBuildName").takeIf(String::isNotBlank),
-                platform = item.optString("platform").takeIf(String::isNotBlank),
-                projectId = item.optString("projectId").takeIf(String::isNotBlank),
-                platformFileId = item.optString("platformFileId").takeIf(String::isNotBlank),
-                versionName = item.optString("versionName").takeIf(String::isNotBlank),
+                originBuildId = item.optString("originBuildId").takeIf { it.isNotBlank() && it != "null" },
+                originBuildName = item.optString("originBuildName").takeIf { it.isNotBlank() && it != "null" },
+                platform = item.optString("platform").takeIf { it.isNotBlank() && it != "null" },
+                projectId = item.optString("projectId").takeIf { it.isNotBlank() && it != "null" },
+                platformFileId = item.optString("platformFileId").takeIf { it.isNotBlank() && it != "null" },
+                versionName = item.optString("versionName").takeIf { it.isNotBlank() && it != "null" },
                 importedAt = item.optLong("importedAt"),
                 installedBuildIds = buildSet {
-                    for (j in 0 until installed.length()) installed.optString(j).takeIf(String::isNotBlank)?.let(::add)
+                    for (j in 0 until installed.length()) installed.optString(j)
+                        .takeIf { it.isNotBlank() }?.let(::add)
                 }
             )
         }
@@ -256,15 +305,15 @@ class ModVersionStore(context: Context) {
         }) { "Не удалось атомарно обновить индекс библиотеки" }
     }
 
-    private fun sha256(file: File): String {
+    private fun sha256(file: File): String = FileInputStream(file).use(::sha256)
+
+    private fun sha256(input: InputStream): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        FileInputStream(file).use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
         }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
