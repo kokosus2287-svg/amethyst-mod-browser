@@ -48,6 +48,17 @@ class CurseForgeCatalogRepository(
             1 -> params += "gameVersion=${enc(versions.first())}"
             in 2..Int.MAX_VALUE -> params += "gameVersions=${enc(JSONArray(versions).toString())}"
         }
+        if (query.categories.isNotEmpty()) {
+            val categoryData = getJson("https://api.curseforge.com/v1/categories?gameId=432&classId=6")
+                .optJSONArray("data") ?: JSONArray()
+            val ids = buildList {
+                for (i in 0 until categoryData.length()) {
+                    val item = categoryData.optJSONObject(i) ?: continue
+                    if (item.optString("name") in query.categories) add(item.optInt("id"))
+                }
+            }.distinct().take(10)
+            if (ids.isNotEmpty()) params += "categoryIds=${enc(JSONArray(ids).toString())}"
+        }
         val loaders = (query.loader?.takeIf { it.isNotBlank() && it != "UNKNOWN" }?.let(::listOf)
             ?: query.requiredLoaders.toList()).mapNotNull(::curseLoaderId).distinct()
         if (versions.isNotEmpty()) {
