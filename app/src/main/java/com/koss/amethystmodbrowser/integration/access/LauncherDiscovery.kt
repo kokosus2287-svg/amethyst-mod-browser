@@ -27,33 +27,56 @@ object LauncherDiscovery {
 
     @Suppress("DEPRECATION")
     fun findLauncherCandidates(context: Context): List<LauncherCandidate> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return context.packageManager
-            .queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            .asSequence()
-            .mapNotNull { resolveInfo ->
-                val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
-                val packageName = activityInfo.packageName
-                val label = activityInfo.loadLabel(context.packageManager)?.toString()
-                    ?: packageName
-                val isRelevant = label.contains("amethyst", ignoreCase = true) ||
-                    label.contains("pojav", ignoreCase = true) ||
-                    packageName.contains("amethyst", ignoreCase = true) ||
-                    packageName.contains("pojav", ignoreCase = true)
-                if (!isRelevant) return@mapNotNull null
+        val packageManager = context.packageManager
+        val candidates = linkedMapOf<String, LauncherCandidate>()
 
-                LauncherCandidate(
-                    label = label,
-                    packageName = packageName,
-                    externalFilesDirectory = File(
-                        Environment.getExternalStorageDirectory(),
-                        "Android/data/$packageName/files"
-                    )
+        fun addCandidate(packageName: String, label: String) {
+            val isRelevant = label.contains("amethyst", ignoreCase = true) ||
+                label.contains("pojav", ignoreCase = true) ||
+                packageName.contains("amethyst", ignoreCase = true) ||
+                packageName.contains("pojav", ignoreCase = true)
+            if (!isRelevant) return
+
+            candidates[packageName] = LauncherCandidate(
+                label = label,
+                packageName = packageName,
+                externalFilesDirectory = File(
+                    Environment.getExternalStorageDirectory(),
+                    "Android/data/$packageName/files"
                 )
+            )
+        }
+
+        // First use normal launcher activities.
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        packageManager.queryIntentActivities(
+            launcherIntent,
+            PackageManager.MATCH_DEFAULT_ONLY
+        ).forEach { resolveInfo ->
+            val activityInfo = resolveInfo.activityInfo ?: return@forEach
+            val label = activityInfo.loadLabel(packageManager)?.toString()
+                ?: activityInfo.packageName
+            addCandidate(activityInfo.packageName, label)
+        }
+
+        // Some launcher builds expose their DocumentsProvider even when their launcher
+        // activity is hidden from this query. Use that already-visible package as a
+        // fallback so a working SAF provider is not reported as an absent launcher.
+        findDocumentsProviders(context).forEach { provider ->
+            val isRelevant = provider.label.contains("amethyst", ignoreCase = true) ||
+                provider.label.contains("pojav", ignoreCase = true) ||
+                provider.packageName.contains("amethyst", ignoreCase = true) ||
+                provider.packageName.contains("pojav", ignoreCase = true)
+            if (isRelevant && provider.packageName !in candidates) {
+                val label = runCatching {
+                    packageManager.getApplicationInfo(provider.packageName, 0)
+                        .loadLabel(packageManager).toString()
+                }.getOrDefault(provider.label)
+                addCandidate(provider.packageName, label)
             }
-            .distinctBy { it.packageName }
-            .sortedBy { it.label.lowercase() }
-            .toList()
+        }
+
+        return candidates.values.sortedBy { it.label.lowercase() }
     }
 
     @Suppress("DEPRECATION")
