@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -103,6 +104,17 @@ fun ModrinthBrowserScreen() {
     var status by remember { mutableStateOf("Введи название или открой популярные моды.") }
     var busy by remember { mutableStateOf(false) }
     var detailTab by remember { mutableStateOf("Описание") }
+
+    BackHandler(enabled = selectedProject != null) {
+        when {
+            selectedVersion != null -> selectedVersion = null
+            showInstallPicker -> {
+                showInstallPicker = false
+                pendingInstallVersion = null
+            }
+            else -> selectedProject = null
+        }
+    }
 
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
     val searchListState = rememberLazyListState()
