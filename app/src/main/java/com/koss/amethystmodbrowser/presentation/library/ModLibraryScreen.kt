@@ -75,7 +75,9 @@ fun ModLibraryScreen() {
             }
             builds = result.getOrElse { emptyList() }
             GameProfilesSession.directories = builds
-            if (selectedBuildId !in builds.map { it.id }) selectedBuildId = builds.firstOrNull()?.id
+            if (selectedBuildId == null || builds.none { it.id == selectedBuildId }) {
+                selectedBuildId = builds.firstOrNull()?.id
+            }
             message = result.fold(
                 { "Найдено сборок: ${it.size}. Импорт копирует JAR, не удаляя и не изменяя оригиналы." },
                 { "Не удалось просканировать сборки: ${it.message}" }
