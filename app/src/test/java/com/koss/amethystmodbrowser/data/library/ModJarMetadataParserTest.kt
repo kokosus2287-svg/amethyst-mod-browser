@@ -41,7 +41,12 @@ version="19.0.0""""
     @Test
     fun ignoresUnexpandedVersionPlaceholder() {
         val result = ModJarMetadataParser.parseJson(
-            """{"id":"example","name":"Example","version":"${version}"}"""
+            """{"id":"example","name":"Example","version":"${'}"""
+        )
+        assertNull(result.version)
+    }
+}
+}{version}"}"""
         )
         assertNull(result.version)
     }
