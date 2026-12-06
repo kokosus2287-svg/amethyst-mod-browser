@@ -10,5 +10,6 @@ object GameProfilesSession {
     var treeUri by mutableStateOf<Uri?>(null)
     var directories by mutableStateOf<List<DiscoveredGameDirectory>>(emptyList())
     var selectedIds by mutableStateOf<Set<String>>(emptySet())
+    var installTargetId by mutableStateOf<String?>(null)
     var scanMessage by mutableStateOf("Папка Amethyst ещё не выбрана.")
 }
