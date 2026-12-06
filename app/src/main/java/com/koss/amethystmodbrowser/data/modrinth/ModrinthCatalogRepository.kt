@@ -112,6 +112,11 @@ class ModrinthCatalogRepository : ModCatalogRepository {
             }
         }
 
+    override suspend fun getGameVersions(): Result<List<String>> = requestResult {
+        val json = getJsonArray("https://api.modrinth.com/v2/tag/game_version")
+        buildList { for (i in 0 until json.length()) json.optJSONObject(i)?.optString("version")?.takeIf { it.isNotBlank() }?.let(::add) }
+    }
+
     override suspend fun getProjectDescription(project: ModProject): Result<String> = requestResult {
         require(project.platform == ModPlatform.MODRINTH) { "Пока подключён только Modrinth" }
         getJson("https://api.modrinth.com/v2/project/${project.platformProjectId}").optString("body")
