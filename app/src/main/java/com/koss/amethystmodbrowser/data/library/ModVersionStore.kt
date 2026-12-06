@@ -132,7 +132,10 @@ class ModVersionStore(context: Context) {
         }
 
         val destination = File(objects, "$hash.jar")
-        if (!destination.exists() || destination.length() != sourceFile.length()) {
+        if (destination.exists() && sha256(destination) != hash) {
+            check(destination.delete()) { "Повреждённую копию оригинала не удалось заменить" }
+        }
+        if (!destination.exists()) {
             val staged = File(objects, "$hash.part")
             sourceFile.inputStream().use { input -> FileOutputStream(staged).use { input.copyTo(it) } }
             check(staged.renameTo(destination)) {
