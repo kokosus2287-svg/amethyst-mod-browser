@@ -30,6 +30,8 @@ import coil.memory.MemoryCache
 import coil.compose.AsyncImage
 import java.io.File
 import com.koss.amethystmodbrowser.data.journal.ProjectJournal
+import com.koss.amethystmodbrowser.data.library.ModVersionStore
+import com.koss.amethystmodbrowser.data.library.StoredModArtifact
 import com.koss.amethystmodbrowser.data.modrinth.ModrinthCatalogRepository
 import com.koss.amethystmodbrowser.domain.model.ModLoader
 import com.koss.amethystmodbrowser.domain.model.ModPlatform
@@ -53,6 +55,7 @@ fun ModrinthBrowserScreen() {
     val scope = rememberCoroutineScope()
     val catalog = remember { ModrinthCatalogRepository() }
     val installer = remember(context) { ModDownloadInstaller(context) }
+    val versionStore = remember(context) { ModVersionStore(context) }
     val prefs = remember(context) { context.getSharedPreferences(ACCESS_PREFS, Context.MODE_PRIVATE) }
     val modImageLoader = remember(context) {
         ImageLoader.Builder(context)
@@ -98,25 +101,34 @@ fun ModrinthBrowserScreen() {
     var selectedVersion by remember { mutableStateOf<ModVersion?>(null) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorite_projects", emptySet())?.toSet().orEmpty()) }
     var showFilters by remember { mutableStateOf(false) }
-    var showInstallPicker by remember { mutableStateOf(false) }
-    var pendingInstallVersion by remember { mutableStateOf<ModVersion?>(null) }
-    var installSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var installTargetId by remember { mutableStateOf<String?>(null) }
+    var installTargetMenuExpanded by remember { mutableStateOf(false) }
+    var showInstalledVersionPicker by remember { mutableStateOf(false) }
+    var storedProjectVersions by remember { mutableStateOf<List<StoredModArtifact>>(emptyList()) }
     var status by remember { mutableStateOf("Введи название или открой популярные моды.") }
     var busy by remember { mutableStateOf(false) }
     var detailTab by remember { mutableStateOf("Описание") }
 
-    BackHandler(enabled = selectedProject != null || showFilters) {
+    BackHandler(
+        enabled = selectedProject != null || showFilters ||
+            showInstalledVersionPicker || installTargetMenuExpanded
+    ) {
         when {
             selectedVersion != null -> selectedVersion = null
-            showInstallPicker -> {
-                showInstallPicker = false
-                pendingInstallVersion = null
-            }
+            showInstalledVersionPicker -> showInstalledVersionPicker = false
             selectedProject != null -> selectedProject = null
             showFilters -> showFilters = false
+            installTargetMenuExpanded -> installTargetMenuExpanded = false
         }
     }
 
+    LaunchedEffect(gameDirectories) {
+        if (installTargetId == null || gameDirectories.none { it.id == installTargetId }) {
+            installTargetId = gameDirectories.firstOrNull()?.id
+        }
+    }
+
+    val installTarget = gameDirectories.firstOrNull { it.id == installTargetId }
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
     val searchListState = rememberLazyListState()
 
@@ -254,7 +266,46 @@ fun ModrinthBrowserScreen() {
             ) {
                 item(key = "search-controls") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Поиск модов",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.headlineSmall
+                            )
+                            Box {
+                                OutlinedButton(
+                                    enabled = gameDirectories.isNotEmpty(),
+                                    onClick = { installTargetMenuExpanded = true }
+                                ) {
+                                    Text(installTarget?.name ?: "Сборка")
+                                }
+                                DropdownMenu(
+                                    expanded = installTargetMenuExpanded,
+                                    onDismissRequest = { installTargetMenuExpanded = false }
+                                ) {
+                                    gameDirectories.forEach { directory ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(directory.name)
+                                                    Text(
+                                                        "${directory.minecraftVersion ?: "Minecraft ?"} • ${directory.loader?.name ?: "loader ?"}",
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                installTargetId = directory.id
+                                                installTargetMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = searchText, onValueChange = { searchText = it },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -350,32 +401,37 @@ fun ModrinthBrowserScreen() {
                     }
                 }
                 Button(
-                    enabled = !busy && gameDirectories.isNotEmpty() && versions.any {
-                        compatibility(
-                            it, gameVersion, loader, gameDirectories,
-                            if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds
-                        ) == true
+                    enabled = !busy && installTarget != null && versions.any {
+                        compatibility(it, "", "Любой", gameDirectories, setOf(installTarget.id)) == true
                     },
                     onClick = {
+                        val target = installTarget ?: return@Button
                         val latest = versions.firstOrNull {
-                            compatibility(
-                                it, gameVersion, loader, gameDirectories,
-                                if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds
-                            ) == true
+                            compatibility(it, "", "Любой", gameDirectories, setOf(target.id)) == true
                         }
                         if (latest != null) {
-                            if (selectedDirectoryIds.isEmpty()) {
-                                pendingInstallVersion = latest
-                                installSelection = emptySet()
-                                showInstallPicker = true
-                            } else installVersion(
-                                context, scope, installer, latest, gameDirectories,
-                                selectedDirectoryIds, { busy = it }, { status = it }
+                            installVersion(
+                                context, scope, installer, latest, gameDirectories, target,
+                                { busy = it }, { status = it }
                             )
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Скачать последнюю подходящую") }
+                ) { Text("Скачать последнюю") }
+                OutlinedButton(
+                    enabled = !busy && installTarget != null,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            storedProjectVersions = withContext(Dispatchers.IO) {
+                                versionStore.installedVersions(project.platform, project.platformProjectId)
+                            }
+                            busy = false
+                            showInstalledVersionPicker = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Скачать установленную") }
                 TabRow(selectedTabIndex = if (detailTab == "Описание") 0 else 1) {
                     listOf("Описание", "Версии").forEach { tab ->
                         Tab(selected = detailTab == tab, onClick = { detailTab = tab }, text = { Text(tab) })
@@ -416,15 +472,14 @@ fun ModrinthBrowserScreen() {
                                             )
                                         }
                                         Button(
-                                            enabled = compatible == true && gameDirectories.isNotEmpty() && !busy,
+                                            enabled = installTarget != null &&
+                                                compatibility(version, "", "Любой", gameDirectories, setOf(installTarget.id)) == true &&
+                                                !busy,
                                             onClick = {
-                                                if (selectedDirectoryIds.isEmpty()) {
-                                                    pendingInstallVersion = version
-                                                    installSelection = emptySet()
-                                                    showInstallPicker = true
-                                                } else installVersion(
-                                                    context, scope, installer, version, gameDirectories,
-                                                    selectedDirectoryIds, { busy = it }, { status = it }
+                                                val target = installTarget ?: return@Button
+                                                installVersion(
+                                                    context, scope, installer, version, gameDirectories, target,
+                                                    { busy = it }, { status = it }
                                                 )
                                             }
                                         ) { Text("Скачать") }
@@ -604,52 +659,74 @@ fun ModrinthBrowserScreen() {
         )
     }
 
-    if (showInstallPicker) {
-        val candidate = pendingInstallVersion
+    if (showInstalledVersionPicker) {
+        val target = installTarget
         AlertDialog(
-            onDismissRequest = { showInstallPicker = false; pendingInstallVersion = null },
-            title = { Text("Выбери сборки для установки") },
+            onDismissRequest = { showInstalledVersionPicker = false },
+            title = { Text("Сохранённые установленные версии") },
             text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("Выбранная версия будет проверена для каждой сборки. Установка доступна, только если она совместима со всеми отмеченными.")
-                    gameDirectories.forEach { directory ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = directory.id in installSelection,
-                                onCheckedChange = { checked ->
-                                    installSelection = if (checked) installSelection + directory.id else installSelection - directory.id
-                                }
-                            )
-                            Column {
-                                Text(directory.name)
-                                Text("${directory.minecraftVersion ?: "Версия неизвестна"} • ${directory.loader?.name ?: "Загрузчик неизвестен"}", style = MaterialTheme.typography.bodySmall)
+                Column(
+                    Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        target?.let { "Выбери локальную версию для копирования в «${it.name}». Повторная загрузка из интернета не потребуется." }
+                            ?: "Сначала выбери сборку в правом верхнем углу."
+                    )
+                    if (storedProjectVersions.isEmpty()) {
+                        Text("Для этого мода пока нет версий, которые приложение уже устанавливало и сохранило.")
+                    } else {
+                        storedProjectVersions.forEach { artifact ->
+                            OutlinedButton(
+                                enabled = target != null && !busy,
+                                onClick = {
+                                    val destination = target ?: return@OutlinedButton
+                                    showInstalledVersionPicker = false
+                                    busy = true
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val sourceBuild = artifact.originBuildId?.let { sourceUri ->
+                                                    gameDirectories.firstOrNull {
+                                                        it.directory.uri.toString() == sourceUri
+                                                    }?.directory
+                                                }
+                                                versionStore.installToBuild(
+                                                    artifact,
+                                                    destination.directory,
+                                                    destination.directory.uri.toString(),
+                                                    sourceBuild
+                                                )
+                                            }
+                                        }
+                                        status = result.fold(
+                                            { "Локальная версия ${artifact.versionName ?: artifact.modVersion ?: artifact.fileName} скопирована в «${destination.name}» ($it)." },
+                                            { "Не удалось скопировать версию: ${it.message}" }
+                                        )
+                                        ProjectJournal.log(
+                                            context,
+                                            level = if (result.isSuccess) "INFO" else "WARN",
+                                            component = "Mod installer",
+                                            event = "Saved version reused",
+                                            details = "project=${project.title}; sha256=${artifact.sha256}; target=${destination.name}; result=${status}",
+                                            error = result.exceptionOrNull()
+                                        )
+                                        busy = false
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "${artifact.versionName ?: artifact.modVersion ?: artifact.fileName} • ${artifact.installedBuildIds.size} сбор."
+                                )
                             }
                         }
-                    }
-                    if (candidate != null && installSelection.isNotEmpty()) {
-                        Text(
-                            if (compatibility(candidate, "", "Любой", gameDirectories, installSelection) == true) "Совместимость подтверждена для всех выбранных сборок."
-                            else "Эта версия подходит не всем выбранным сборкам или данные сборки неизвестны.",
-                            style = MaterialTheme.typography.bodySmall
-                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(
-                    enabled = candidate != null && installSelection.isNotEmpty() &&
-                        compatibility(candidate, "", "Любой", gameDirectories, installSelection) == true && !busy,
-                    onClick = {
-                        val chosen = candidate ?: return@TextButton
-                        val targets = installSelection
-                        GameProfilesSession.selectedIds = targets
-                        showInstallPicker = false
-                        pendingInstallVersion = null
-                        installVersion(context, scope, installer, chosen, gameDirectories, targets, { busy = it }, { status = it })
-                    }
-                ) { Text("Установить") }
-            },
-            dismissButton = { TextButton(onClick = { showInstallPicker = false; pendingInstallVersion = null }) { Text("Отмена") } }
+                TextButton(onClick = { showInstalledVersionPicker = false }) { Text("Закрыть") }
+            }
         )
     }
 
@@ -670,15 +747,19 @@ fun ModrinthBrowserScreen() {
             },
             confirmButton = {
                 TextButton(
-                    enabled = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true && gameDirectories.isNotEmpty() && !busy,
+                    enabled = installTarget != null &&
+                        compatibility(version, "", "Любой", gameDirectories, setOf(installTarget.id)) == true &&
+                        !busy,
                     onClick = {
                         val chosen = version
+                        val target = installTarget
                         selectedVersion = null
-                        if (selectedDirectoryIds.isEmpty()) {
-                            pendingInstallVersion = chosen
-                            installSelection = emptySet()
-                            showInstallPicker = true
-                        } else installVersion(context, scope, installer, chosen, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                        if (target != null) {
+                            installVersion(
+                                context, scope, installer, chosen, gameDirectories, target,
+                                { busy = it }, { status = it }
+                            )
+                        }
                     }
                 ) { Text("Скачать эту версию") }
             },
