@@ -116,11 +116,17 @@ fun ModrinthBrowserScreen() {
             projectBody = descriptionResult.getOrElse { project.description }
             val versionResult = catalog.getVersions(project)
             versions = versionResult.getOrElse { emptyList() }
-                .sortedByDescending { compatibility(it, gameVersion, loader) == true }
+                .sortedByDescending { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true }
             status = if (versionResult.isSuccess) "Версий найдено: ${versions.size}" else "Ошибка загрузки версий: ${versionResult.exceptionOrNull()?.message}"
             busy = false
         }
     }
+
+    val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
+    val derivedVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.distinct()
+    val derivedLoaders = selectedDirectories.mapNotNull { it.loader }.distinct()
+    val versionFieldValue = if (selectedDirectoryIds.isEmpty()) gameVersion else derivedVersions.singleOrNull() ?: if (derivedVersions.isEmpty()) "Не определена" else "Несколько версий"
+    val loaderFieldValue = if (selectedDirectoryIds.isEmpty()) loader else derivedLoaders.singleOrNull()?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: if (derivedLoaders.isEmpty()) "Не определён" else "Несколько загрузчиков"
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedProject == null) {
@@ -176,14 +182,14 @@ fun ModrinthBrowserScreen() {
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
-                    value = gameVersion, onValueChange = { gameVersion = it },
+                    value = versionFieldValue, onValueChange = { gameVersion = it },
                     enabled = selectedDirectoryIds.isEmpty(),
                     modifier = Modifier.weight(1f), singleLine = true,
                     label = { Text("Версия Minecraft (необязательно)") }
                 )
                 var loaderExpanded by remember { mutableStateOf(false) }
                 Box {
-                    OutlinedButton(enabled = selectedDirectoryIds.isEmpty(), onClick = { loaderExpanded = true }) { Text(loader) }
+                    OutlinedButton(enabled = selectedDirectoryIds.isEmpty(), onClick = { loaderExpanded = true }) { Text(loaderFieldValue) }
                     DropdownMenu(expanded = loaderExpanded, onDismissRequest = { loaderExpanded = false }) {
                         loaderOptions.forEach { option ->
                             DropdownMenuItem(text = { Text(option) }, onClick = { loader = option; loaderExpanded = false })
@@ -233,9 +239,9 @@ fun ModrinthBrowserScreen() {
                 }
             }
             Button(
-                enabled = !busy && selectedDirectoryIds.isNotEmpty() && versions.any { compatibility(it, gameVersion, loader) == true },
+                enabled = !busy && selectedDirectoryIds.isNotEmpty() && versions.any { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true },
                 onClick = {
-                    val latest = versions.firstOrNull { compatibility(it, gameVersion, loader) == true }
+                    val latest = versions.firstOrNull { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true }
                     if (latest != null) installVersion(context, scope, installer, latest, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -251,7 +257,7 @@ fun ModrinthBrowserScreen() {
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(versions, key = { it.platformFileId }) { version ->
-                        val compatible = compatibility(version, gameVersion, loader)
+                        val compatible = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds)
                         Card {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -318,7 +324,7 @@ fun ModrinthBrowserScreen() {
             },
             confirmButton = {
                 TextButton(
-                    enabled = compatibility(version, gameVersion, loader) == true && selectedDirectoryIds.isNotEmpty() && !busy,
+                    enabled = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true && selectedDirectoryIds.isNotEmpty() && !busy,
                     onClick = {
                         val chosen = version
                         selectedVersion = null
@@ -339,11 +345,26 @@ private fun loaderToApi(value: String): String? = when (value.lowercase()) {
     else -> null
 }
 
-private fun compatibility(version: ModVersion, gameVersion: String, loader: String): Boolean? {
-    val gameOk = gameVersion.isBlank() || gameVersion in version.gameVersions
-    val selectedLoader = loaderToApi(loader)?.let { it.uppercase() }
-    val loaderOk = selectedLoader == null || version.loaders.any { it.name == selectedLoader }
+private fun compatibility(
+    version: ModVersion,
+    gameVersion: String,
+    loader: String,
+    directories: List<DiscoveredGameDirectory>,
+    selectedIds: Set<String>
+): Boolean? {
     if (version.gameVersions.isEmpty() || version.loaders.isEmpty()) return null
+    if (selectedIds.isNotEmpty()) {
+        val selected = directories.filter { it.id in selectedIds }
+        if (selected.size != selectedIds.size || selected.isEmpty()) return null
+        return selected.all { profile ->
+            val mc = profile.minecraftVersion ?: return@all false
+            val profileLoader = profile.loader ?: return@all false
+            mc in version.gameVersions && profileLoader in version.loaders
+        }
+    }
+    val gameOk = gameVersion.isBlank() || gameVersion in version.gameVersions
+    val selectedLoader = loaderToApi(loader)?.uppercase()
+    val loaderOk = selectedLoader == null || version.loaders.any { it.name == selectedLoader }
     return gameOk && loaderOk
 }
 
