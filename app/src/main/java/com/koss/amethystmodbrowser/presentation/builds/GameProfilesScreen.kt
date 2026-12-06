@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +53,10 @@ fun GameProfilesScreen() {
     val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var busy by remember { mutableStateOf(false) }
     var openedBuild by remember { mutableStateOf<com.koss.amethystmodbrowser.integration.access.DiscoveredGameDirectory?>(null) }
+
+    BackHandler(enabled = openedBuild != null) {
+        openedBuild = null
+    }
 
     if (openedBuild != null) {
         GameBuildDetailScreen(directory = openedBuild!!, onBack = { openedBuild = null })
