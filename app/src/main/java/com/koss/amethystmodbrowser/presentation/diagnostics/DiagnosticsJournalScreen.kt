@@ -2,12 +2,13 @@ package com.koss.amethystmodbrowser.presentation.diagnostics
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -27,12 +28,13 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun DiagnosticsJournalScreen() {
+fun DiagnosticsJournalScreen(onFullScreenChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var selectedLevel by remember { mutableStateOf("Все") }
     var selectedComponent by remember { mutableStateOf("Все") }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var fullScreen by remember { mutableStateOf(false) }
     val records = remember(refresh) { ProjectJournal.records(context) }
     val components = remember(records) { listOf("Все") + records.map { it.component }.distinct().sorted() }
     val visible = records.filter {
@@ -40,18 +42,34 @@ fun DiagnosticsJournalScreen() {
             (selectedComponent == "Все" || it.component == selectedComponent)
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Журнал диагностики", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "События приложения: доступ к папкам, сканирование профилей, метаданные версий, поиск, загрузка, установка и ошибки. Последние записи сверху.",
-            style = MaterialTheme.typography.bodySmall
-        )
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (fullScreen) 6.dp else 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Журнал диагностики", style = MaterialTheme.typography.headlineSmall)
+            TextButton(onClick = {
+                fullScreen = !fullScreen
+                onFullScreenChange(fullScreen)
+            }) { Text(if (fullScreen) "Обычный режим" else "Во весь экран") }
+        }
+        if (!fullScreen) {
+            Text(
+                "События приложения: доступ к папкам, сканирование профилей, поиск, загрузка, установка и ошибки. Последние записи сверху.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { ProjectJournal.share(context) }) { Text("Экспорт текста") }
             OutlinedButton(onClick = { refresh++ }) { Text("Обновить") }
             OutlinedButton(onClick = { showClearConfirm = true }) { Text("Очистить") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Уровень", style = MaterialTheme.typography.labelMedium)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             listOf("Все", "ERROR", "WARN", "INFO").forEach { level ->
                 FilterChip(
                     selected = selectedLevel == level,
@@ -60,8 +78,13 @@ fun DiagnosticsJournalScreen() {
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Все") .plus(components.drop(1)).take(5).forEach { component ->
+        Text("Компонент", style = MaterialTheme.typography.labelMedium)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            components.forEach { component ->
                 FilterChip(
                     selected = selectedComponent == component,
                     onClick = { selectedComponent = component },
@@ -77,7 +100,10 @@ fun DiagnosticsJournalScreen() {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(visible, key = { "${it.timestamp}-${it.component}-${it.event}" }) { entry ->
+                itemsIndexed(
+                    visible,
+                    key = { index, entry -> "${entry.timestamp}-${entry.component}-${entry.event}-$index" }
+                ) { _, entry ->
                     JournalRecordCard(entry)
                 }
             }
