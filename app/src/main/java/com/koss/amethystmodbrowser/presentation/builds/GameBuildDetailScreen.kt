@@ -161,7 +161,7 @@ private fun inspectModJar(context: Context, file: DocumentFile): ModJarInfo {
                         val json = runCatching { JSONObject(text) }.getOrNull()
                         id = id ?: json?.optString("id")?.takeIf { it.isNotBlank() }
                         name = name ?: json?.optString("name")?.takeIf { it.isNotBlank() }
-                        version = version ?: json?.optString("version")?.takeIf { it.isNotBlank() && it != "${version}" }
+                        version = version ?: json?.optString("version")?.takeIf { it.isNotBlank() && it != "\${version}" }
                     } else {
                         id = id ?: Regex("""(?m)^modId\s*=\s*"([^"]+)"""").find(text)?.groupValues?.getOrNull(1)
                         name = name ?: Regex("""(?m)^displayName\s*=\s*"([^"]+)"""").find(text)?.groupValues?.getOrNull(1)

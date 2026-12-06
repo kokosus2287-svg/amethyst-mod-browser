@@ -117,8 +117,7 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
                                     checked = darkTheme,
                                     onCheckedChange = {
                                         darkTheme = it
-                                        // Android keeps SharedPreferences during in-place updates; commit the latest selection immediately.
-                                        prefs.edit().putBoolean("dark_theme", it).commit()
+                                        prefs.edit().putBoolean("dark_theme", it).apply()
                                     }
                                 )
                             }

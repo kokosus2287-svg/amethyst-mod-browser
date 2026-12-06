@@ -114,10 +114,7 @@ fun GameProfilesScreen() {
         }
     }
 
-    val openedBuild = GameProfilesSession.directories.firstOrNull { it.id == GameProfilesSession.openedBuildId }
-    if (openedBuild != null) {
-        GameBuildDetailScreen(openedBuild) { GameProfilesSession.openedBuildId = null }
-    } else LazyColumn(
+    LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -189,13 +186,12 @@ fun GameProfilesScreen() {
                             "Загрузчик: ${directory.loader?.name?.lowercase() ?: "не определён"}",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Text(directory.evidence, style = MaterialTheme.typography.labelSmall)
                         Text(
-                            if (directory.modsDirectory == null) "mods: ещё нет" else "mods: папка найдена",
+                            if (directory.modsDirectory == null) "Папка mods будет создана при установке"
+                            else "Папка mods найдена",
                             style = MaterialTheme.typography.labelSmall
                         )
-                        OutlinedButton(onClick = { GameProfilesSession.openedBuildId = directory.id }) {
-                            Text("Открыть сборку")
-                        }
                     }
                 }
             }
