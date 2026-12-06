@@ -48,8 +48,8 @@ fun ModrinthBrowserScreen() {
     val installer = remember(context) { ModDownloadInstaller(context) }
     val prefs = remember(context) { context.getSharedPreferences(ACCESS_PREFS, Context.MODE_PRIVATE) }
 
-    var gameDirectories by GameProfilesSession.directories
-    var selectedDirectoryIds by GameProfilesSession.selectedIds
+    val gameDirectories = GameProfilesSession.directories
+    val selectedDirectoryIds = GameProfilesSession.selectedIds
     var searchText by remember { mutableStateOf("") }
     var gameVersion by remember { mutableStateOf("") }
     var loader by remember { mutableStateOf("Любой") }
@@ -258,7 +258,7 @@ fun ModrinthBrowserScreen() {
                     gameDirectories.forEach { directory ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = directory.id in selectedDirectoryIds, onCheckedChange = { checked ->
-                                selectedDirectoryIds = if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
+                                GameProfilesSession.selectedIds = if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
                                 if (selectedDirectoryIds.isNotEmpty()) { gameVersion = ""; loader = "Любой" }
                             })
                             Text(directory.name)
@@ -310,7 +310,7 @@ fun ModrinthBrowserScreen() {
                     onClick = {
                         val chosen = candidate ?: return@TextButton
                         val targets = installSelection
-                        selectedDirectoryIds = targets
+                        GameProfilesSession.selectedIds = targets
                         showInstallPicker = false
                         pendingInstallVersion = null
                         installVersion(context, scope, installer, chosen, gameDirectories, targets, { busy = it }, { status = it })
@@ -412,27 +412,6 @@ private fun installVersion(
             }
         }
         setStatus("Установлено в сборки: $successCount из ${targets.size}.")
-        setBusy(false)
-    }
-}
-
-private fun scanDirectories(
-    context: Context,
-    uri: Uri,
-    scope: kotlinx.coroutines.CoroutineScope,
-    setBusy: (Boolean) -> Unit,
-    onComplete: (List<DiscoveredGameDirectory>, String) -> Unit
-) {
-    setBusy(true)
-    scope.launch {
-        val result = withContext(Dispatchers.IO) { runCatching { SafGameDirectoryScanner.scan(context, uri) } }
-        val found = result.getOrElse { emptyList() }
-        val message = result.fold(
-            onSuccess = { "Сканирование завершено. Найдено игровых папок: ${it.size}." },
-            onFailure = { "Ошибка сканирования: ${it.message}" }
-        )
-        if (found.isNotEmpty()) ProjectJournal.append(context, "Сканирование игровых папок", "Найдено=${found.size}; ${found.joinToString { it.name }}")
-        onComplete(found, message)
         setBusy(false)
     }
 }
