@@ -52,17 +52,23 @@ class ModDownloadInstaller(
         }
 
         val digest = MessageDigest.getInstance("SHA-256")
+        val sha1Digest = MessageDigest.getInstance("SHA-1")
         val hash = temp.inputStream().use { input ->
             val buffer = ByteArray(32 * 1024)
             while (true) {
                 val count = input.read(buffer)
                 if (count < 0) break
                 digest.update(buffer, 0, count)
+                sha1Digest.update(buffer, 0, count)
             }
             digest.digest().joinToString("") { "%02x".format(it) }
         }
+        val sha1 = sha1Digest.digest().joinToString("") { "%02x".format(it) }
         version.sha256?.let { expected ->
             check(expected.equals(hash, ignoreCase = true)) { "SHA-256 загруженного файла не совпал с источником" }
+        }
+        version.sha1?.let { expected ->
+            check(expected.equals(sha1, ignoreCase = true)) { "SHA-1 загруженного файла не совпал с CurseForge" }
         }
 
         val mods = gameDirectory.findFile("mods")?.takeIf { it.isDirectory }
