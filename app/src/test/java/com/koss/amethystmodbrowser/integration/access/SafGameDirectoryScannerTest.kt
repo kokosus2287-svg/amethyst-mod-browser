@@ -8,6 +8,68 @@ import org.junit.Test
 
 class SafGameDirectoryScannerTest {
     @Test
+    fun forgeDateBasedVersionIdExtractsMinecraftVersion() {
+        assertEquals(
+            "26.3",
+            SafGameDirectoryScanner.detectMinecraftVersion("26.3-66.0.13", null)
+        )
+    }
+
+    @Test
+    fun neoforgeFourPartVersionIdExtractsMinecraftVersion() {
+        assertEquals(
+            "26.3",
+            SafGameDirectoryScanner.detectMinecraftVersion("26.3.0.95", null)
+        )
+    }
+
+    @Test
+    fun neoforgeFourPartVersionWithPrefixExtractsMinecraftVersion() {
+        assertEquals(
+            "26.3",
+            SafGameDirectoryScanner.detectMinecraftVersion("neoforge-26.3.0.95", null)
+        )
+    }
+
+    @Test
+    fun forgeLoaderIsDetectedFromNewMainClass() {
+        val metadata = JSONObject("""{"mainClass":"net.minecraftforge.bootstrap.ForgeBootstrap"}""")
+        assertEquals(ModLoader.FORGE, SafGameDirectoryScanner.detectLoader("26.3-66.0.13", metadata))
+    }
+
+    @Test
+    fun neoforgeLoaderIsDetectedFromNewMainClass() {
+        val metadata = JSONObject("""{"mainClass":"net.neoforged.fml.startup.Client"}""")
+        assertEquals(ModLoader.NEOFORGE, SafGameDirectoryScanner.detectLoader("26.3.0.95", metadata))
+    }
+
+    @Test
+    fun genericLoaderProfileNameFallsBackToActualFolderName() {
+        assertEquals(
+            "vanilla 1.21.1",
+            SafGameDirectoryScanner.resolveDisplayName(
+                profileName = "NeoForge",
+                folderName = "vanilla 1.21.1",
+                loader = ModLoader.NEOFORGE,
+                minecraftVersion = "1.21.1"
+            )
+        )
+    }
+
+    @Test
+    fun meaningfulLauncherProfileNameIsPreserved() {
+        assertEquals(
+            "My modpack",
+            SafGameDirectoryScanner.resolveDisplayName(
+                profileName = "My modpack",
+                folderName = "instance-1",
+                loader = ModLoader.NEOFORGE,
+                minecraftVersion = "1.21.1"
+            )
+        )
+    }
+
+    @Test
     fun fabricVersionUsesMinecraftSuffixNotLoaderVersion() {
         assertEquals(
             "1.21.1",
