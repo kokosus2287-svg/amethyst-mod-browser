@@ -6,6 +6,7 @@ import com.koss.amethystmodbrowser.data.library.ModVersionStore
 import com.koss.amethystmodbrowser.domain.model.ModVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
