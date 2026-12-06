@@ -7,6 +7,7 @@ import com.koss.amethystmodbrowser.domain.model.ModVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -15,10 +16,47 @@ data class InstalledModResult(
     val fileName: String,
     val sha256: String,
     val bytes: Long,
-    val destination: String
+    val destination: String,
+    val reusedLocalCopy: Boolean = false
 )
 
 class ModDownloadInstaller(private val context: Context) {
+    /**
+     * Reuse a previously downloaded/imported version whenever possible.
+     * Its original mods/ file is preferred; the private archive is the fallback.
+     */
+    suspend fun installOrReuse(
+        version: ModVersion,
+        gameDirectory: DocumentFile,
+        knownBuilds: List<DocumentFile>
+    ): Result<InstalledModResult> = withContext(Dispatchers.IO) {
+        val store = ModVersionStore(context)
+        val saved = store.findByPlatformVersion(version.platform, version.projectId, version.platformFileId)
+        if (saved == null) {
+            downloadAndInstall(version, gameDirectory)
+        } else {
+            runCatching {
+                val sourceBuild = saved.originBuildId?.let { uri ->
+                    knownBuilds.firstOrNull { it.uri.toString() == uri }
+                }
+                val installedName = store.installToBuild(
+                    artifact = saved,
+                    gameDirectory = gameDirectory,
+                    buildId = gameDirectory.uri.toString(),
+                    sourceBuildDirectory = sourceBuild
+                )
+                val objectFile = File(context.filesDir, "mod-library/objects/${saved.sha256}.jar")
+                InstalledModResult(
+                    fileName = installedName,
+                    sha256 = saved.sha256,
+                    bytes = saved.sizeBytes,
+                    destination = gameDirectory.uri.toString(),
+                    reusedLocalCopy = true
+                )
+            }
+        }
+    }
+
     suspend fun downloadAndInstall(
         version: ModVersion,
         gameDirectory: DocumentFile
@@ -34,7 +72,7 @@ class ModDownloadInstaller(private val context: Context) {
                 connectTimeout = 20_000
                 readTimeout = 60_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AmethystModBrowser/0.5.7 (Android)")
+                setRequestProperty("User-Agent", "AmethystModBrowser/0.5.8 (Android)")
             }
             try {
                 val code = connection.responseCode
@@ -44,42 +82,50 @@ class ModDownloadInstaller(private val context: Context) {
                 connection.disconnect()
             }
 
-            val digest = MessageDigest.getInstance("SHA-256")
-            val hash = temp.inputStream().use { input ->
-                val buffer = ByteArray(32 * 1024)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    digest.update(buffer, 0, count)
-                }
-                digest.digest().joinToString("") { "%02x".format(it) }
-            }
+            val hash = temp.inputStream().use(::sha256)
             version.sha256?.let { expected ->
                 check(expected.equals(hash, ignoreCase = true)) {
                     "SHA-256 загруженного файла не совпал с каталогом модов"
                 }
             }
 
-            val versionStore = ModVersionStore(context)
-            // The archive is committed before the target build is modified.
-            versionStore.saveDownloaded(version, temp)
-
             val mods = gameDirectory.findFile("mods")?.takeIf { it.isDirectory }
                 ?: gameDirectory.createDirectory("mods")
                 ?: error("Не удалось создать папку mods")
             val fileName = version.fileName.ifBlank { "mod-${version.platformFileId}.jar" }
                 .replace("/", "_").replace("\\", "_")
-            check(mods.findFile(fileName) == null) {
-                "Файл $fileName уже существует в выбранной сборке. Существующий мод не перезаписан."
+            val existing = mods.findFile(fileName)
+            if (existing != null) {
+                val existingHash = context.contentResolver.openInputStream(existing.uri)?.use(::sha256)
+                check(existingHash == hash) {
+                    "Файл $fileName уже существует в выбранной сборке и содержит другую версию. Он не перезаписан."
+                }
+                val stored = ModVersionStore(context).importFromBuild(
+                    existing, gameDirectory.uri.toString(), gameDirectory.name ?: "Сборка", version
+                )
+                return@runCatching InstalledModResult(
+                    fileName, stored.sha256, stored.sizeBytes, existing.uri.toString(), reusedLocalCopy = true
+                )
             }
+
+            // The first persistent copy is installed directly into this build's mods/ folder.
             val destination = mods.createFile("application/java-archive", fileName)
                 ?: error("Не удалось создать файл в папке mods")
             try {
                 context.contentResolver.openOutputStream(destination.uri, "wt")?.use { output ->
                     temp.inputStream().use { it.copyTo(output) }
                 } ?: error("Не удалось открыть файл назначения для записи")
-                versionStore.markInstalled(hash, gameDirectory.uri.toString())
-                InstalledModResult(fileName, hash, temp.length(), destination.uri.toString())
+
+                // Index/archive the exact file now present in mods/. Future installs are local copies.
+                val stored = ModVersionStore(context).importFromBuild(
+                    destination, gameDirectory.uri.toString(), gameDirectory.name ?: "Сборка", version
+                )
+                InstalledModResult(
+                    fileName = fileName,
+                    sha256 = stored.sha256,
+                    bytes = stored.sizeBytes,
+                    destination = destination.uri.toString()
+                )
             } catch (error: Exception) {
                 destination.delete()
                 throw error
@@ -88,4 +134,15 @@ class ModDownloadInstaller(private val context: Context) {
             temp.delete()
         }
     } }
+
+    private fun sha256(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
