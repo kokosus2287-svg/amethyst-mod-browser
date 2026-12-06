@@ -30,7 +30,7 @@ import com.koss.amethystmodbrowser.domain.model.ModProject
 import com.koss.amethystmodbrowser.domain.model.ModVersion
 import com.koss.amethystmodbrowser.domain.repository.ModSearchQuery
 import com.koss.amethystmodbrowser.integration.access.DiscoveredGameDirectory
-import com.koss.amethystmodbrowser.integration.access.SafGameDirectoryScanner
+import com.koss.amethystmodbrowser.presentation.GameProfilesSession
 import com.koss.amethystmodbrowser.integration.download.ModDownloadInstaller
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -48,9 +48,8 @@ fun ModrinthBrowserScreen() {
     val installer = remember(context) { ModDownloadInstaller(context) }
     val prefs = remember(context) { context.getSharedPreferences(ACCESS_PREFS, Context.MODE_PRIVATE) }
 
-    var treeUri by remember { mutableStateOf(prefs.getString(TREE_URI_KEY, null)?.let(Uri::parse)) }
-    var gameDirectories by remember { mutableStateOf<List<DiscoveredGameDirectory>>(emptyList()) }
-    var selectedDirectoryIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var gameDirectories by GameProfilesSession.directories
+    var selectedDirectoryIds by GameProfilesSession.selectedIds
     var searchText by remember { mutableStateOf("") }
     var gameVersion by remember { mutableStateOf("") }
     var loader by remember { mutableStateOf("Любой") }
@@ -66,30 +65,9 @@ fun ModrinthBrowserScreen() {
     var showInstallPicker by remember { mutableStateOf(false) }
     var pendingInstallVersion by remember { mutableStateOf<ModVersion?>(null) }
     var installSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var showFolderSettings by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Выбери папку Amethyst или начни поиск модов.") }
+    var status by remember { mutableStateOf("Введи название или открой популярные моды.") }
     var busy by remember { mutableStateOf(false) }
     var detailTab by remember { mutableStateOf("Описание") }
-
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
-        if (uri == null) status = "Выбор папки отменён." else {
-            val flags = result.data?.flags ?: 0
-            val accessFlags = flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            val persisted = runCatching {
-                if (accessFlags != 0) context.contentResolver.takePersistableUriPermission(uri, accessFlags)
-                accessFlags != 0
-            }.getOrDefault(false)
-            treeUri = uri
-            prefs.edit().putString(TREE_URI_KEY, uri.toString()).apply()
-            status = if (persisted) "Доступ к общей папке сохранён." else "Папка выбрана, постоянный доступ не подтверждён."
-            scanDirectories(context, uri, scope, { busy = it }) { found, message ->
-                gameDirectories = found
-                selectedDirectoryIds = emptySet()
-                status = message
-            }
-        }
-    }
 
     fun runSearch(popular: Boolean = false) {
         busy = true
@@ -140,50 +118,7 @@ fun ModrinthBrowserScreen() {
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedProject == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
-                TextButton(onClick = { showFolderSettings = !showFolderSettings }) { Text("Сборки") }
-            }
-            if (showFolderSettings) {
-                Card {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Папка Amethyst и сборки", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = {
-                            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
-                            }
-                            folderPicker.launch(intent)
-                        }) { Text(if (treeUri == null) "Выбрать папку Amethyst" else "Изменить папку") }
-                        OutlinedButton(enabled = treeUri != null && !busy, onClick = {
-                            treeUri?.let { uri -> scanDirectories(context, uri, scope, { busy = it }) { found, message ->
-                                gameDirectories = found
-                                selectedDirectoryIds = selectedDirectoryIds.intersect(found.map { it.id }.toSet())
-                                status = message
-                            } }
-                        }) { Text("Найти сборки") }
-                        if (gameDirectories.isEmpty()) Text("Сборки не найдены.")
-                        gameDirectories.forEach { directory ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(
-                                    checked = directory.id in selectedDirectoryIds,
-                                    onCheckedChange = { checked ->
-                                        selectedDirectoryIds = if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
-                                        if (selectedDirectoryIds.isNotEmpty()) {
-                                            gameVersion = ""
-                                            loader = "Любой"
-                                        }
-                                    }
-                                )
-                                Column(Modifier.weight(1f)) {
-                                    Text(directory.name)
-                                    Text(directory.evidence, style = MaterialTheme.typography.bodySmall)
-                                    Text(if (directory.modsDirectory == null) "mods будет создана при установке" else "mods найдена", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
 
             OutlinedTextField(
                 value = searchText, onValueChange = { searchText = it },
