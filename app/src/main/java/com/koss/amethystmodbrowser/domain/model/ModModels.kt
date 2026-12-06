@@ -1,17 +1,8 @@
 package com.koss.amethystmodbrowser.domain.model
 
-enum class ModPlatform {
-    MODRINTH,
-    CURSEFORGE
-}
+enum class ModPlatform { MODRINTH, CURSEFORGE }
 
-enum class ModLoader {
-    FABRIC,
-    FORGE,
-    NEOFORGE,
-    QUILT,
-    UNKNOWN
-}
+enum class ModLoader { FABRIC, FORGE, NEOFORGE, QUILT, UNKNOWN }
 
 data class ModProject(
     val platform: ModPlatform,
@@ -20,7 +11,8 @@ data class ModProject(
     val title: String,
     val description: String,
     val downloads: Long,
-    val iconUrl: String?
+    val iconUrl: String?,
+    val body: String? = null
 )
 
 data class ModVersion(
@@ -32,7 +24,11 @@ data class ModVersion(
     val loaders: Set<ModLoader>,
     val fileName: String,
     val downloadUrl: String?,
-    val sha256: String?
+    val sha256: String?,
+    val versionNumber: String = versionName,
+    val changelog: String = "",
+    val datePublished: String = "",
+    val releaseType: String = "release"
 )
 
 data class GameProfile(
@@ -57,8 +53,4 @@ data class InstallationRecord(
     val installedAtEpochMillis: Long
 )
 
-enum class CompatibilityStatus {
-    COMPATIBLE,
-    INCOMPATIBLE,
-    UNKNOWN
-}
+enum class CompatibilityStatus { COMPATIBLE, INCOMPATIBLE, UNKNOWN }
