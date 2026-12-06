@@ -111,7 +111,12 @@ class ModrinthCatalogRepository : ModCatalogRepository {
     private suspend fun <T> requestResult(block: suspend () -> T): Result<T> =
         runCatching { withContext(Dispatchers.IO) { block() } }
 
-    private fun getJsonArray(address: String): org.json.JSONArray {
+    private fun getJson(address: String): JSONObject = JSONObject(getBody(address))
+
+    private fun getJsonArray(address: String): org.json.JSONArray =
+        org.json.JSONArray(getBody(address))
+
+    private fun getBody(address: String): String {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -124,9 +129,8 @@ class ModrinthCatalogRepository : ModCatalogRepository {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) error("Modrinth HTTP $code: ${body.take(300)}")
-            return org.json.JSONArray(body)
+            return body
         } finally {
             connection.disconnect()
         }
-    }
-}
+    }}
