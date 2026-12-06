@@ -44,6 +44,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.documentfile)
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
