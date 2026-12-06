@@ -700,6 +700,7 @@ private fun installVersion(
     setStatus: (String) -> Unit
 ) {
     val targets = directories.filter { it.id in selectedIds }
+        .distinctBy { it.directory.uri.toString() }
     if (targets.isEmpty()) { setStatus("Сначала выбери сборку."); return }
     setBusy(true)
     scope.launch {
