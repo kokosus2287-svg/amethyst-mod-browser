@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
+import java.io.IOException
 import java.io.InputStreamReader
 
 data class DiscoveredGameDirectory(
@@ -39,6 +40,44 @@ object SafGameDirectoryScanner {
             val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
             val dirs = children.filter { it.isDirectory }
             val names = dirs.mapNotNull { it.name?.lowercase() }.toSet()
+
+            // Amethyst profiles can point at custom gameDir paths outside .minecraft.
+            // Resolve those paths relative to the user-granted SAF tree.
+            val launcherProfiles = children.firstOrNull {
+                it.isFile && it.name.equals("launcher_profiles.json", ignoreCase = true)
+            }
+            if (launcherProfiles != null) {
+                runCatching {
+                    val json = context.contentResolver.openInputStream(launcherProfiles.uri)
+                        ?.bufferedReader()?.use { JSONObject(it.readText()) }
+                        ?: throw IOException("Не удалось прочитать launcher_profiles.json")
+                    val profiles = json.optJSONObject("profiles") ?: JSONObject()
+                    val iterator = profiles.keys()
+                    while (iterator.hasNext()) {
+                        val profileKey = iterator.next()
+                        val profile = profiles.optJSONObject(profileKey) ?: continue
+                        val rawGameDir = profile.optString("gameDir").takeIf { it.isNotBlank() }
+                        val gameDirectory = if (rawGameDir == null) directory
+                            else resolveGameDirectory(root, rawGameDir)
+                        if (gameDirectory != null && gameDirectory.isDirectory) {
+                            val gameChildren = runCatching { gameDirectory.listFiles().toList() }
+                                .getOrDefault(emptyList())
+                            val mods = gameChildren.firstOrNull {
+                                it.isDirectory && it.name.equals("mods", ignoreCase = true)
+                            }
+                            results[gameDirectory.uri.toString()] = DiscoveredGameDirectory(
+                                id = gameDirectory.uri.toString(),
+                                name = profile.optString("name").ifBlank {
+                                    gameDirectory.name ?: "Minecraft profile"
+                                },
+                                directory = gameDirectory,
+                                modsDirectory = mods,
+                                evidence = "Путь сборки найден в launcher_profiles.json"
+                            )
+                        }
+                    }
+                }
+            }
             val hasMods = names.contains("mods")
             val hasVersions = names.contains("versions")
             val hasGameData = names.any { it in setOf("config", "resourcepacks", "saves", "shaderpacks") }
@@ -70,5 +109,29 @@ object SafGameDirectoryScanner {
             }
         }
         return results.values.sortedBy { it.name.lowercase() }
+    }
+
+    private fun resolveGameDirectory(root: DocumentFile, rawPath: String): DocumentFile? {
+        var relative = rawPath.replace('\\\\', '/')
+        val filesMarker = "/files/"
+        if (relative.contains(filesMarker)) {
+            relative = relative.substringAfter(filesMarker)
+        } else {
+            relative = relative.trimStart('/')
+            val androidDataMarker = "Android/data/"
+            if (relative.startsWith(androidDataMarker)) {
+                val parts = relative.split('/')
+                val filesIndex = parts.indexOf("files")
+                if (filesIndex >= 0 && filesIndex + 1 < parts.size) {
+                    relative = parts.drop(filesIndex + 1).joinToString("/")
+                }
+            }
+        }
+        var current = root
+        for (segment in relative.split('/').filter { it.isNotBlank() && it != "." }) {
+            if (segment == "..") return null
+            current = current.findFile(segment)?.takeIf { it.isDirectory } ?: return null
+        }
+        return current
     }
 }
