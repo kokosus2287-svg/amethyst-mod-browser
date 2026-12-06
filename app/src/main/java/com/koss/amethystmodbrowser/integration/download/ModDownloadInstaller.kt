@@ -145,7 +145,7 @@ class ModDownloadInstaller(private val context: Context) {
 
                 // Index/archive the exact file now present in mods/. Future installs are local copies.
                 val stored = ModVersionStore(context).importFromBuild(
-                    destination, gameDirectory.uri.toString(), gameDirectory.name ?: "Сборка", version
+                    destination, gameDirectory.uri.toString(), gameDirectory.name ?: "Сборка", version, source = "download"
                 )
                 InstalledModResult(
                     fileName = fileName,
