@@ -112,8 +112,9 @@ fun ModrinthBrowserScreen() {
         loader = if (selectedDirectoryIds.isEmpty()) loaderToApi(loader) else null,
         requiredGameVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.toSet()
             .takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
-        requiredLoaders = selectedDirectories.mapNotNull { it.loader?.name?.lowercase() }.toSet()
-            .takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
+        requiredLoaders = selectedDirectories.mapNotNull { profile ->
+            profile.loader?.takeIf { it != ModLoader.VANILLA }?.name?.lowercase()
+        }.toSet().takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
         categories = selectedCategories,
         clientSide = clientSide.toModrinthSide(),
         serverSide = serverSide.toModrinthSide(),
