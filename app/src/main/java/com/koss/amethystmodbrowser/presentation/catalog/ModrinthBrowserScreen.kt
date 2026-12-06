@@ -82,6 +82,8 @@ fun ModrinthBrowserScreen() {
     var busy by remember { mutableStateOf(false) }
     var detailTab by remember { mutableStateOf("Описание") }
 
+    val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
+
     fun runSearch(popular: Boolean = false) {
         busy = true
         scope.launch {
@@ -135,7 +137,6 @@ fun ModrinthBrowserScreen() {
         catalog.getLicenses().onSuccess { licenseOptions = it }
     }
 
-    val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedProject == null) {
