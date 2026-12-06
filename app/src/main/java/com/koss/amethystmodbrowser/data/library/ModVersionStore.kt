@@ -72,15 +72,15 @@ class ModVersionStore(context: Context) {
             version.sha256?.takeIf { it.isNotBlank() }?.lowercase()?.let { it to version }
         }.toMap()
         if (byHash.isNotEmpty()) {
-            buildDirectories.distinctBy { it.first.uri.toString() }.forEach { (build, buildName) ->
-                val mods = build.findFile("mods")?.takeIf { it.isDirectory } ?: return@forEach
+            buildDirectories.distinctBy { it.first.uri.toString() }.forEach buildLoop@ { (build, buildName) ->
+                val mods = build.findFile("mods")?.takeIf { it.isDirectory } ?: return@buildLoop
                 mods.listFiles().filter {
                     it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
-                }.forEach { jar ->
+                }.forEach jarLoop@ { jar ->
                     val hash = runCatching {
                         appContext.contentResolver.openInputStream(jar.uri)?.use(::sha256)
-                    }.getOrNull() ?: return@forEach
-                    val version = byHash[hash] ?: return@forEach
+                    }.getOrNull() ?: return@jarLoop
+                    val version = byHash[hash] ?: return@jarLoop
                     runCatching {
                         importFromBuild(jar, build.uri.toString(), buildName, version)
                     }
@@ -96,7 +96,8 @@ class ModVersionStore(context: Context) {
         file: DocumentFile,
         buildId: String,
         buildName: String,
-        version: ModVersion? = null
+        version: ModVersion? = null,
+        source: String = "build"
     ): StoredModArtifact {
         require(file.isFile && file.name?.endsWith(".jar", ignoreCase = true) == true) {
             "Можно импортировать только JAR-файлы модов"
@@ -110,7 +111,7 @@ class ModVersionStore(context: Context) {
             return register(
                 sourceFile = temp,
                 fileName = name,
-                source = if (version == null) "build" else "download",
+                source = source,
                 originBuildId = buildId,
                 originBuildName = buildName,
                 installedBuildId = buildId,
