@@ -30,7 +30,35 @@ class ModDownloadInstaller(private val context: Context) {
         knownBuilds: List<DocumentFile>
     ): Result<InstalledModResult> = withContext(Dispatchers.IO) {
         val store = ModVersionStore(context)
-        val saved = store.findByPlatformVersion(version.platform, version.projectId, version.platformFileId)
+        var saved = store.findByPlatformVersion(version.platform, version.projectId, version.platformFileId)
+
+        // If this version was installed manually, discover it in any already scanned mods/ folder
+        // using the catalog SHA-256. This avoids downloading a file that is already on the device.
+        if (saved == null && !version.sha256.isNullOrBlank()) {
+            val expected = version.sha256.lowercase()
+            val sourcePair = knownBuilds.distinctBy { it.uri.toString() }.firstNotNullOfOrNull { build ->
+                val mods = build.findFile("mods")?.takeIf { it.isDirectory } ?: return@firstNotNullOfOrNull null
+                val jars = mods.listFiles().filter {
+                    it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
+                }.sortedByDescending { it.name.equals(version.fileName, ignoreCase = true) }
+                val match = jars.firstOrNull { file ->
+                    runCatching {
+                        context.contentResolver.openInputStream(file.uri)?.use(::sha256) == expected
+                    }.getOrDefault(false)
+                }
+                match?.let { build to it }
+            }
+            if (sourcePair != null) {
+                val (sourceBuild, sourceJar) = sourcePair
+                saved = store.importFromBuild(
+                    sourceJar,
+                    sourceBuild.uri.toString(),
+                    sourceBuild.name ?: "Сборка",
+                    version
+                )
+            }
+        }
+
         if (saved == null) {
             downloadAndInstall(version, gameDirectory)
         } else {
