@@ -171,7 +171,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "kokosus2287-svg/AmethystModBrowser/0.5.7 (Android)")
+            setRequestProperty("User-Agent", "kokosus2287-svg/AmethystModBrowser/0.5.8 (Android)")
             setRequestProperty("Accept", "application/json")
         }
         try {
