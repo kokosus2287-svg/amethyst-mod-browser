@@ -34,7 +34,7 @@ class ModDownloadInstaller(private val context: Context) {
                 connectTimeout = 20_000
                 readTimeout = 60_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "AmethystModBrowser/0.5.6 (Android)")
+                setRequestProperty("User-Agent", "AmethystModBrowser/0.5.7 (Android)")
             }
             try {
                 val code = connection.responseCode
