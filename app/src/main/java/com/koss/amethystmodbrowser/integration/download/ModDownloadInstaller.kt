@@ -3,6 +3,7 @@ package com.koss.amethystmodbrowser.integration.download
 import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.domain.model.ModVersion
+import com.koss.amethystmodbrowser.domain.model.ModPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -17,7 +18,10 @@ data class InstalledModResult(
     val destination: String
 )
 
-class ModDownloadInstaller(private val context: Context) {
+class ModDownloadInstaller(
+    private val context: Context,
+    private val curseForgeApiKey: () -> String = { "" }
+) {
     suspend fun downloadAndInstall(
         version: ModVersion,
         gameDirectory: DocumentFile
@@ -31,7 +35,12 @@ class ModDownloadInstaller(private val context: Context) {
             connectTimeout = 20_000
             readTimeout = 60_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "AmethystModBrowser/0.4.0 (Android)")
+            setRequestProperty("User-Agent", "AmethystModBrowser/0.6.0 (Android)")
+            if (version.platform == ModPlatform.CURSEFORGE) {
+                val key = curseForgeApiKey().trim()
+                require(key.isNotBlank()) { "Для скачивания с CurseForge нужен API key в настройках." }
+                setRequestProperty("x-api-key", key)
+            }
         }
         val temp = File(context.cacheDir, "mod-${System.nanoTime()}.jar")
         try {
@@ -53,7 +62,7 @@ class ModDownloadInstaller(private val context: Context) {
             digest.digest().joinToString("") { "%02x".format(it) }
         }
         version.sha256?.let { expected ->
-            check(expected.equals(hash, ignoreCase = true)) { "SHA-256 загруженного файла не совпал с Modrinth" }
+            check(expected.equals(hash, ignoreCase = true)) { "SHA-256 загруженного файла не совпал с источником" }
         }
 
         val mods = gameDirectory.findFile("mods")?.takeIf { it.isDirectory }
