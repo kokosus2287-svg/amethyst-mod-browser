@@ -16,8 +16,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -107,7 +105,6 @@ fun ModrinthBrowserScreen() {
     var detailTab by remember { mutableStateOf("Описание") }
 
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
-    val scrollState = rememberScrollState()
     val searchListState = rememberLazyListState()
 
     fun buildSearchQuery(popular: Boolean, offset: Int) = ModSearchQuery(
@@ -283,10 +280,8 @@ fun ModrinthBrowserScreen() {
         } else {
             val project = selectedProject!!
             Column(
-                Modifier.fillMaxSize().padding(16.dp)
-                    .nestedScroll(rememberNestedScrollInteropConnection())
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { selectedProject = null; selectedVersion = null }) {
@@ -304,14 +299,14 @@ fun ModrinthBrowserScreen() {
                         AsyncImage(
                             model = project.iconUrl,
                             contentDescription = null,
-                            modifier = Modifier.size(76.dp),
+                            modifier = Modifier.size(64.dp),
                             imageLoader = modImageLoader
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(project.title, style = MaterialTheme.typography.headlineSmall)
-                        Text(project.description, style = MaterialTheme.typography.bodySmall)
+                        Text(project.title, style = MaterialTheme.typography.titleLarge)
+                        Text(project.description, style = MaterialTheme.typography.bodySmall, maxLines = 3)
                     }
                 }
                 Button(
@@ -350,11 +345,15 @@ fun ModrinthBrowserScreen() {
                 if (detailTab == "Описание") {
                     MarkdownDescription(
                         projectBody.ifBlank { "Описание отсутствует." },
-                        darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                        darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
                     )
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        versions.forEach { version ->
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(versions, key = { it.platformFileId }) { version ->
                             val compatible = compatibility(
                                 version, gameVersion, loader, gameDirectories, selectedDirectoryIds
                             )
@@ -398,17 +397,10 @@ fun ModrinthBrowserScreen() {
                         }
                     }
                 }
-                Spacer(Modifier.height(2.dp))
                 OutlinedButton(
                     onClick = { ProjectJournal.share(context) },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Экспортировать журнал текстом") }
-            }
-            if (scrollState.value > 0) {
-                FloatingActionButton(
-                    onClick = { scope.launch { scrollState.animateScrollTo(0) } },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-                ) { Text("↑") }
             }
         }
     }
@@ -721,12 +713,12 @@ private fun installVersion(
 }
 
 @Composable
-private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
+private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: Modifier = Modifier) {
     val background = if (darkTheme) "#000000" else "#ffffff"
     val foreground = if (darkTheme) "#f5f5f5" else "#171717"
     val html = remember(markdown, darkTheme) { markdownToSafeHtml(markdown, background, foreground) }
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(560.dp),
+        modifier = modifier,
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = false
@@ -737,7 +729,9 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
                 settings.blockNetworkImage = false
                 webViewClient = WebViewClient()
                 isVerticalScrollBarEnabled = true
-                isNestedScrollingEnabled = true
+                isHorizontalScrollBarEnabled = false
+                isNestedScrollingEnabled = false
+                overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 setBackgroundColor(if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
             }
         },
