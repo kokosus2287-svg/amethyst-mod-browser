@@ -60,7 +60,12 @@ class ModVersionStore(context: Context) {
             .sortedByDescending { it.importedAt }
 
     @Synchronized
-    fun importFromBuild(file: DocumentFile, buildId: String, buildName: String): StoredModArtifact {
+    fun importFromBuild(
+        file: DocumentFile,
+        buildId: String,
+        buildName: String,
+        version: ModVersion? = null
+    ): StoredModArtifact {
         require(file.isFile && file.name?.endsWith(".jar", ignoreCase = true) == true) {
             "Можно импортировать только JAR-файлы модов"
         }
@@ -73,10 +78,11 @@ class ModVersionStore(context: Context) {
             return register(
                 sourceFile = temp,
                 fileName = name,
-                source = "build",
+                source = if (version == null) "build" else "download",
                 originBuildId = buildId,
                 originBuildName = buildName,
-                installedBuildId = buildId
+                installedBuildId = buildId,
+                version = version
             )
         } finally {
             temp.delete()
