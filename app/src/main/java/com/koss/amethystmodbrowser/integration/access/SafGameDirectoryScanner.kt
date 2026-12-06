@@ -75,8 +75,12 @@ object SafGameDirectoryScanner {
                             }
                             val minecraftVersion = detectMinecraftVersion(versionId, metadata)
                             val detectedLoader = detectLoader(versionId, metadata)
-                            // Replace a heuristic entry for this same folder with the authoritative launcher profile.
-                            results.remove(gameDirectory.uri.toString())
+                            // Launcher profile data is authoritative: remove any heuristic entry
+                            // for this physical folder, regardless of scan order.
+                            results.entries.removeAll { (resultId, result) ->
+                                resultId == gameDirectory.uri.toString() &&
+                                    result.directory.uri.toString() == gameDirectory.uri.toString()
+                            }
                             val profileDirectoryId = "${profileId}:${gameDirectory.uri}"
                             results[profileDirectoryId] = DiscoveredGameDirectory(
                                 id = profileDirectoryId,
@@ -116,7 +120,9 @@ object SafGameDirectoryScanner {
                 "android", "data", "files", "custom_instances", "versions"
             )
 
-            if (looksLikeGameRoot) {
+            if (looksLikeGameRoot && results.values.none {
+                    it.directory.uri.toString() == directory.uri.toString()
+                }) {
                 val mods = dirs.firstOrNull { it.name.equals("mods", ignoreCase = true) }
                 results[key] = DiscoveredGameDirectory(
                     id = key,
@@ -217,7 +223,11 @@ object SafGameDirectoryScanner {
         if (neo != null) {
             val major = neo.groupValues[1].toIntOrNull()
             val minor = neo.groupValues[2].toIntOrNull()
-            if (major != null && minor != null && major in 20..99) return "1.$major.$minor"
+            if (major != null && minor != null && major in 20..99) {
+                // Legacy NeoForge numbering 20.4.x maps to MC 1.20.4.
+                // New date-based Minecraft versions (26.1+) retain their 26.x form.
+                return if (major >= 26) "$major.$minor" else "1.$major.$minor"
+            }
         }
         return null
     }
