@@ -23,5 +23,6 @@ interface ModCatalogRepository {
         limit: Int = 20
     ): Result<List<ModProject>>
     suspend fun getVersions(project: ModProject): Result<List<ModVersion>>
+    suspend fun getGameVersions(): Result<List<String>>
     suspend fun getProjectDescription(project: ModProject): Result<String>
 }
