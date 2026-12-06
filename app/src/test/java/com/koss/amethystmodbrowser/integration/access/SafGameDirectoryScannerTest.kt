@@ -7,6 +7,25 @@ import org.json.JSONObject
 import org.junit.Test
 
 class SafGameDirectoryScannerTest {
+
+    @Test
+    fun realForge263VersionJsonFixtureIsParsed() {
+        val metadata = JSONObject(
+            """{"id":"26.3-66.0.13","inheritsFrom":"26.3","mainClass":"net.minecraftforge.bootstrap.ForgeBootstrap","libraries":[{"name":"net.minecraftforge:forge:26.3-66.0.13:client"}]}"""
+        )
+        assertEquals("26.3", SafGameDirectoryScanner.detectMinecraftVersion("26.3-66.0.13", metadata))
+        assertEquals(ModLoader.FORGE, SafGameDirectoryScanner.detectLoader("26.3-66.0.13", metadata))
+    }
+
+    @Test
+    fun realNeoForge263VersionJsonFixtureIsParsed() {
+        val metadata = JSONObject(
+            """{"id":"26.3.0.95","inheritsFrom":"26.3","mainClass":"net.neoforged.fml.startup.Client","libraries":[{"name":"net.neoforged:neoforge:26.3.0.95"}]}"""
+        )
+        assertEquals("26.3", SafGameDirectoryScanner.detectMinecraftVersion("26.3.0.95", metadata))
+        assertEquals(ModLoader.NEOFORGE, SafGameDirectoryScanner.detectLoader("26.3.0.95", metadata))
+    }
+
     @Test
     fun forgeDateBasedVersionIdExtractsMinecraftVersion() {
         assertEquals(
