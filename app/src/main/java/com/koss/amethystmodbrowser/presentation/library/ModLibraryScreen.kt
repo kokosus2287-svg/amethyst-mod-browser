@@ -183,7 +183,7 @@ fun ModLibraryScreen() {
                                                 var imported = 0
                                                 var failed = 0
                                                 jars.forEach { jar ->
-                                                    runCatching { store.importFromBuild(jar, build.id, build.name) }
+                                                    runCatching { store.importFromBuild(jar, build.directory.uri.toString(), build.name) }
                                                         .onSuccess { imported++ }
                                                         .onFailure { failed++ }
                                                 }
@@ -267,7 +267,7 @@ fun ModLibraryScreen() {
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
                                             runCatching {
-                                                store.installToBuild(artifact, target.directory, target.id)
+                                                store.installToBuild(artifact, target.directory, target.directory.uri.toString())
                                             }
                                         }
                                         message = result.fold(
