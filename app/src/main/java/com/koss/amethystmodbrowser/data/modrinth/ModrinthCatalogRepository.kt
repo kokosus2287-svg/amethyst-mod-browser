@@ -97,6 +97,10 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                             platformFileId = file.optString("id", version.optString("id")),
                             projectId = project.platformProjectId,
                             versionName = version.optString("name", version.optString("version_number")),
+                            versionNumber = version.optString("version_number"),
+                            changelog = version.optString("changelog"),
+                            datePublished = version.optString("date_published"),
+                            releaseType = version.optString("version_type", "release"),
                             gameVersions = (0 until gameVersions.length()).map { gameVersions.optString(it) }.toSet(),
                             loaders = loaderSet,
                             fileName = file.optString("filename"),
@@ -107,6 +111,11 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                 }
             }
         }
+
+    override suspend fun getProjectDescription(project: ModProject): Result<String> = requestResult {
+        require(project.platform == ModPlatform.MODRINTH) { "Пока подключён только Modrinth" }
+        getJson("https://api.modrinth.com/v2/project/${project.platformProjectId}").optString("body")
+    }
 
     private suspend fun <T> requestResult(block: suspend () -> T): Result<T> =
         runCatching { withContext(Dispatchers.IO) { block() } }
