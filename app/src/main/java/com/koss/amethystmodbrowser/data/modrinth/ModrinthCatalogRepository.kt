@@ -21,7 +21,9 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                 val facets = mutableListOf<List<String>>()
                 facets += listOf("project_type:mod")
                 query.gameVersion?.takeIf { it.isNotBlank() }?.let { facets += listOf("versions:$it") }
+                query.requiredGameVersions.forEach { facets += listOf("versions:$it") }
                 query.loader?.takeIf { it.isNotBlank() && it != "UNKNOWN" }?.let { facets += listOf("categories:$it") }
+                query.requiredLoaders.forEach { facets += listOf("categories:$it") }
                 if (query.categories.isNotEmpty()) facets += query.categories.map { "categories:$it" }
                 query.clientSide?.takeIf { it.isNotBlank() }?.let { facets += listOf("client_side:$it") }
                 query.serverSide?.takeIf { it.isNotBlank() }?.let { facets += listOf("server_side:$it") }
