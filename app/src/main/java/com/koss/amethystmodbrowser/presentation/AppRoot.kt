@@ -2,6 +2,7 @@ package com.koss.amethystmodbrowser.presentation
 
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +48,15 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
     var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
     var destination by remember { mutableStateOf(MainDestination.DISCOVER) }
     var settingsPage by remember { mutableStateOf("root") }
+
+    BackHandler(enabled = destination != MainDestination.DISCOVER) {
+        if (destination == MainDestination.SETTINGS && settingsPage != "root") {
+            settingsPage = "root"
+        } else {
+            destination = MainDestination.DISCOVER
+            settingsPage = "root"
+        }
+    }
 
     val scheme = if (darkTheme) {
         darkColorScheme(
