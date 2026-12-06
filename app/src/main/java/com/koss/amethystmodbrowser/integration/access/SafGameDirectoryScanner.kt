@@ -124,15 +124,37 @@ object SafGameDirectoryScanner {
                     it.directory.uri.toString() == directory.uri.toString()
                 }) {
                 val mods = dirs.firstOrNull { it.name.equals("mods", ignoreCase = true) }
+                val versionIds = directory.findFile("versions")
+                    ?.takeIf { it.isDirectory }
+                    ?.listFiles()
+                    ?.filter { it.isDirectory }
+                    ?.mapNotNull { it.name }
+                    .orEmpty()
+                val inferredVersionId = selectUnambiguousVersionId(versionIds, folderName)
+                val inferredMetadata = inferredVersionId?.let {
+                    readVersionMetadata(context, directory, it, directory)
+                }
+                val inferredMinecraftVersion = detectMinecraftVersion(inferredVersionId, inferredMetadata)
+                val inferredLoader = detectLoader(inferredVersionId, inferredMetadata)
                 results[key] = DiscoveredGameDirectory(
                     id = key,
                     name = folderName.ifBlank { "Игровая папка" },
                     directory = directory,
                     modsDirectory = mods,
-                    evidence = if (hasMods) "Найдена папка mods" else
-                        "Найдены игровые папки: ${matchingGameData.joinToString()}",
-                    minecraftVersion = null,
-                    loader = null
+                    evidence = buildString {
+                        append(if (hasMods) "Найдена папка mods" else
+                            "Найдены игровые папки: ${matchingGameData.joinToString()}")
+                        append(" • lastVersionId: ")
+                        append(inferredVersionId ?: "неоднозначно / не найден")
+                        append(" • Minecraft JSON: ")
+                        append(if (inferredMetadata != null) "прочитан" else "не найден")
+                        append(" • Minecraft: ")
+                        append(inferredMinecraftVersion ?: "не удалось определить")
+                        append(" • Загрузчик: ")
+                        append(inferredLoader?.name?.lowercase() ?: "не удалось определить")
+                    },
+                    minecraftVersion = inferredMinecraftVersion,
+                    loader = inferredLoader
                 )
             }
 
@@ -196,6 +218,14 @@ object SafGameDirectoryScanner {
             put("libraries", mergedLibraries)
             resolvedBaseVersion?.let { put("resolvedBaseVersion", it) }
         }
+    }
+
+    internal fun selectUnambiguousVersionId(versionIds: List<String>, gameDirectoryName: String?): String? {
+        val uniqueIds = versionIds.filter { it.isNotBlank() }.distinct()
+        val exactNameMatches = uniqueIds.filter {
+            it.equals(gameDirectoryName?.trim(), ignoreCase = true)
+        }
+        return exactNameMatches.singleOrNull() ?: uniqueIds.singleOrNull()
     }
 
     internal fun detectMinecraftVersion(versionId: String?, metadata: JSONObject?): String? {
