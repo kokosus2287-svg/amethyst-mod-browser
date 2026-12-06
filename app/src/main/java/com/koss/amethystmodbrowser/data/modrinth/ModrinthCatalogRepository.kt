@@ -68,7 +68,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
     override suspend fun getVersions(project: ModProject): Result<List<ModVersion>> =
         requestResult {
             require(project.platform == ModPlatform.MODRINTH) { "Пока подключён только Modrinth" }
-            val json = getJson("https://api.modrinth.com/v2/project/${project.platformProjectId}/version")
+            val json = getJsonArray("https://api.modrinth.com/v2/project/${project.platformProjectId}/version")
             buildList {
                 for (i in 0 until json.length()) {
                     val version = json.optJSONObject(i) ?: continue
@@ -111,7 +111,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
     private suspend fun <T> requestResult(block: suspend () -> T): Result<T> =
         runCatching { withContext(Dispatchers.IO) { block() } }
 
-    private fun getJson(address: String): JSONObject {
+    private fun getJsonArray(address: String): org.json.JSONArray {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15_000
@@ -124,7 +124,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) error("Modrinth HTTP $code: ${body.take(300)}")
-            return JSONObject(body)
+            return org.json.JSONArray(body)
         } finally {
             connection.disconnect()
         }
