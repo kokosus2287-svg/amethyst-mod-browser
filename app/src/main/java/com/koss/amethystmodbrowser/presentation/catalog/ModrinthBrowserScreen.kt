@@ -17,6 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.documentfile.provider.DocumentFile
 import coil.compose.AsyncImage
 import com.koss.amethystmodbrowser.data.journal.ProjectJournal
@@ -253,7 +256,7 @@ fun ModrinthBrowserScreen() {
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (detailTab == "Описание") {
-                Text(projectBody.ifBlank { "Описание отсутствует." }, modifier = Modifier.verticalScroll(rememberScrollState()))
+                MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." })
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(versions, key = { it.platformFileId }) { version ->
@@ -417,4 +420,63 @@ private fun scanDirectories(
         onComplete(found, message)
         setBusy(false)
     }
+}
+
+@Composable
+private fun MarkdownDescription(markdown: String) {
+    val html = remember(markdown) { markdownToSafeHtml(markdown) }
+    AndroidView(
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        factory = { context ->
+            WebView(context).apply {
+                settings.javaScriptEnabled = false
+                settings.domStorageEnabled = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                webViewClient = WebViewClient()
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            }
+        },
+        update = { webView -> webView.loadDataWithBaseURL("https://modrinth.com/", html, "text/html", "UTF-8", null) }
+    )
+}
+
+private fun markdownToSafeHtml(source: String): String {
+    fun escape(value: String) = value
+        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("\"", "&quot;").replace("'", "&#39;")
+    var text = escape(source)
+    text = text.replace(Regex("!\\[([^]]*)]\\((https?://[^ )]+)(?:\\s+[^)]*)?\\)")) {
+        "<img alt=\"${it.groupValues[1]}\" src=\"${it.groupValues[2]}\" style=\"max-width:100%;height:auto;border-radius:8px\"/>"
+    }
+    text = text.replace(Regex("\\[([^]]+)]\\((https?://[^ )]+)\\)")) {
+        "<a href=\"${it.groupValues[2]}\">${it.groupValues[1]}</a>"
+    }
+    text = text.replace(Regex("(?m)^###### (.+)$"), "<h6>$1</h6>")
+        .replace(Regex("(?m)^##### (.+)$"), "<h5>$1</h5>")
+        .replace(Regex("(?m)^#### (.+)$"), "<h4>$1</h4>")
+        .replace(Regex("(?m)^### (.+)$"), "<h3>$1</h3>")
+        .replace(Regex("(?m)^## (.+)$"), "<h2>$1</h2>")
+        .replace(Regex("(?m)^# (.+)$"), "<h1>$1</h1>")
+        .replace(Regex("\\*\\*(.+?)\\*\\*"), "<strong>$1</strong>")
+        .replace(Regex("(?<!\\*)\\*([^*]+)\\*(?!\\*)"), "<em>$1</em>")
+        .replace(Regex("`([^`]+)`"), "<code>$1</code>")
+    val paragraphs = text.split(Regex("\\n\\s*\\n")).joinToString("") { block ->
+        val trimmed = block.trim()
+        when {
+            trimmed.startsWith("<h") || trimmed.startsWith("<img") -> trimmed
+            trimmed.startsWith("- ") || trimmed.startsWith("* ") ->
+                "<ul>" + trimmed.lines().joinToString("") { line -> "<li>${line.removePrefix("- ").removePrefix("* ")}</li>" } + "</ul>"
+            trimmed.isBlank() -> ""
+            else -> "<p>${trimmed.replace("\\n", "<br/>")}</p>"
+        }
+    }
+    return """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/>
+        <style>
+        body{font-family:sans-serif;color:#e8e8e8;background:transparent;line-height:1.55;padding:4px}
+        a{color:#8ab4f8} img{max-width:100%;height:auto} pre,code{white-space:pre-wrap;background:#252525;padding:3px;border-radius:4px}
+        blockquote{border-left:3px solid #777;padding-left:12px;color:#bbb}
+        </style></head><body>$paragraphs</body></html>
+    """.trimIndent()
 }
