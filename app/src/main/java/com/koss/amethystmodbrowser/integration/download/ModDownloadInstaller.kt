@@ -3,6 +3,8 @@ package com.koss.amethystmodbrowser.integration.download
 import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.domain.model.ModVersion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,7 +21,7 @@ class ModDownloadInstaller(private val context: Context) {
     suspend fun downloadAndInstall(
         version: ModVersion,
         gameDirectory: DocumentFile
-    ): Result<InstalledModResult> = runCatching {
+    ): Result<InstalledModResult> = withContext(Dispatchers.IO) { runCatching {
         require(version.downloadUrl != null) { "У этой версии нет ссылки на скачивание" }
         require(gameDirectory.isDirectory && gameDirectory.canRead() && gameDirectory.canWrite()) {
             "Нет прав на чтение/запись выбранной игровой папки"
@@ -75,5 +77,5 @@ class ModDownloadInstaller(private val context: Context) {
         } finally {
             temp.delete()
         }
-    }
+    } }
 }
