@@ -39,7 +39,6 @@ import kotlinx.coroutines.withContext
 
 private const val ACCESS_PREFS = "launcher_access_diagnostics"
 private const val TREE_URI_KEY = "last_tree_uri"
-private val loaderOptions = listOf("Любой", "Fabric", "Forge", "NeoForge", "Quilt")
 
 @Composable
 fun ModrinthBrowserScreen() {
@@ -55,6 +54,7 @@ fun ModrinthBrowserScreen() {
     var gameVersion by remember { mutableStateOf("") }
     var loader by remember { mutableStateOf("Любой") }
     var gameVersionOptions by remember { mutableStateOf(listOf("Любая")) }
+    var loaderOptions by remember { mutableStateOf(listOf("Любой", "Fabric", "Forge", "NeoForge", "Quilt")) }
     var categoryOptions by remember { mutableStateOf(emptyList<String>()) }
     var licenseOptions by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var selectedCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -137,6 +137,7 @@ fun ModrinthBrowserScreen() {
     LaunchedEffect(Unit) {
         catalog.getGameVersions().onSuccess { gameVersionOptions = listOf("Любая") + it }
         catalog.getCategories().onSuccess { categoryOptions = it }
+        catalog.getLoaders().onSuccess { loaderOptions = listOf("Любой") + it }
         catalog.getLicenses().onSuccess { licenseOptions = it }
     }
 
@@ -505,13 +506,9 @@ private fun String.toModrinthSide(): String? = when (this) {
     else -> null
 }
 
-private fun loaderToApi(value: String): String? = when (value.lowercase()) {
-    "fabric" -> "fabric"
-    "forge" -> "forge"
-    "neoforge" -> "neoforge"
-    "quilt" -> "quilt"
-    else -> null
-}
+private fun loaderToApi(value: String): String? =
+    value.trim().takeIf { it.isNotBlank() && !it.equals("Любой", ignoreCase = true) }?.lowercase()
+
 
 private fun compatibility(
     version: ModVersion,
