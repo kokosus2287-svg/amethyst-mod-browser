@@ -79,17 +79,16 @@ object SafGameDirectoryScanner {
                 }
             }
             val hasMods = names.contains("mods")
-            val hasVersions = names.contains("versions")
             val hasGameData = names.any { it in setOf("config", "resourcepacks", "saves", "shaderpacks") }
             val folderName = directory.name.orEmpty()
-            val looksLikeGameRoot = hasMods || hasVersions ||
-                (hasGameData && folderName.lowercase() !in setOf("android", "data", "files", "custom_instances"))
+            val isLauncherRoot = launcherProfiles != null
+            val looksLikeGameRoot = !isLauncherRoot && (hasMods ||
+                (hasGameData && folderName.lowercase() !in setOf("android", "data", "files", "custom_instances")))
 
             if (looksLikeGameRoot) {
                 val mods = dirs.firstOrNull { it.name.equals("mods", ignoreCase = true) }
                 val evidence = when {
                     hasMods -> "Найдена папка mods"
-                    hasVersions -> "Найдена папка versions"
                     else -> "Найдены игровые папки: ${names.filter { it in setOf("config", "resourcepacks", "saves", "shaderpacks") }.joinToString()}"
                 }
                 results[key] = DiscoveredGameDirectory(
