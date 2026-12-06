@@ -9,6 +9,8 @@ data class ModSearchQuery(
     val platform: ModPlatform? = null,
     val gameVersion: String? = null,
     val loader: String? = null,
+    val requiredGameVersions: Set<String> = emptySet(),
+    val requiredLoaders: Set<String> = emptySet(),
     val categories: Set<String> = emptySet(),
     val clientSide: String? = null,
     val serverSide: String? = null,
