@@ -592,7 +592,7 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
 private fun markdownToSafeHtml(source: String, background: String, foreground: String): String {
     var text = source
         .replace(Regex("""<!--.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL)), "")
-        .replace(Regex("""src\s*=\s*["']\[(https?://[^]\s]+)]\((https?://[^)\s]+)\)["']""")) { match ->
+        .replace(Regex("""src\s*=\s*["']\[([^\s\]]+)]\((https?://[^)\s]+)\)["']""")) { match ->
             "src=\"" + match.groupValues[2] + "\""
         }
         .replace(Regex("""\\</img>"""), "</img>")
