@@ -83,6 +83,7 @@ fun ModrinthBrowserScreen() {
     var detailTab by remember { mutableStateOf("Описание") }
 
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
+    val scrollState = rememberScrollState()
 
     fun runSearch(popular: Boolean = false) {
         busy = true
@@ -138,7 +139,8 @@ fun ModrinthBrowserScreen() {
     }
 
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedProject == null) {
             Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
 
@@ -156,8 +158,8 @@ fun ModrinthBrowserScreen() {
             Text("Совместимость со сборками: ${if (selectedDirectoryIds.isEmpty()) "не выбраны" else selectedDirectoryIds.size}", style = MaterialTheme.typography.bodySmall)
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(status, style = MaterialTheme.typography.bodySmall)
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(projects, key = { it.platformProjectId }) { project ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                projects.forEach { project ->
                     Card(onClick = { openProject(project) }) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(52.dp))
@@ -212,8 +214,8 @@ fun ModrinthBrowserScreen() {
             if (detailTab == "Описание") {
                 MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." }, darkTheme = MaterialTheme.colorScheme.background == androidx.compose.ui.graphics.Color(0xFF121212))
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(versions, key = { it.platformFileId }) { version ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    versions.forEach { version ->
                         val compatible = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds)
                         Card {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -243,6 +245,13 @@ fun ModrinthBrowserScreen() {
         OutlinedButton(onClick = { ProjectJournal.share(context) }, modifier = Modifier.fillMaxWidth()) {
             Text("Экспортировать журнал текстом")
         }
+    }
+    if (scrollState.value > 0) {
+        FloatingActionButton(
+            onClick = { scope.launch { scrollState.animateScrollTo(0) } },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+        ) { Text("↑") }
+    }
     }
 
     if (showFilters) {
