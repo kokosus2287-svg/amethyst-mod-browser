@@ -11,31 +11,22 @@ data class ModJarMetadata(
 object ModJarMetadataParser {
     fun parseJson(text: String, quilt: Boolean = false): ModJarMetadata {
         val root = JSONObject(text)
-        val metadata = if (quilt) root.optJSONObject("quilt_loader")
-            ?.optJSONObject("metadata") else null
-        val id = if (quilt) {
-            root.optJSONObject("quilt_loader")?.optString("id")
-        } else root.optString("id")
+        val loader = if (quilt) root.optJSONObject("quilt_loader") else null
+        val metadata = loader?.optJSONObject("metadata")
+        val id = if (quilt) loader?.optString("id") else root.optString("id")
         val name = metadata?.optString("name")
             ?: root.optJSONObject("name")?.optString("value")
             ?: root.optString("name")
-        val version = metadata?.optString("version") ?: root.optString("version")
-        return ModJarMetadata(
-            modId = id.clean(),
-            displayName = name.clean(),
-            version = version.clean()?.takeUnless { it == "${version}" }
-        )
+        val rawVersion = metadata?.optString("version") ?: root.optString("version")
+        val version = rawVersion.clean()?.takeUnless { it == "$" + "{version}" }
+        return ModJarMetadata(id.clean(), name.clean(), version)
     }
 
     fun parseToml(text: String): ModJarMetadata {
         fun value(key: String): String? =
-            Regex("""(?m)^\\s*${Regex.escape(key)}\\s*=\\s*"([^"]+)"""")
-                .find(text)?.groupValues?.getOrNull(1)
-        return ModJarMetadata(
-            modId = value("modId"),
-            displayName = value("displayName"),
-            version = value("version")
-        )
+            Regex("""(?m)^\s*${Regex.escape(key)}\s*=\s*"([^"]+)"""")
+                .find(text)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+        return ModJarMetadata(value("modId"), value("displayName"), value("version"))
     }
 
     private fun String?.clean(): String? =
