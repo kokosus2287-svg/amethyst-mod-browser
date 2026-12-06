@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.domain.model.ModLoader
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
@@ -57,7 +58,8 @@ object SafGameDirectoryScanner {
                     val profiles = json.optJSONObject("profiles") ?: JSONObject()
                     val iterator = profiles.keys()
                     while (iterator.hasNext()) {
-                        val profile = profiles.optJSONObject(iterator.next()) ?: continue
+                        val profileId = iterator.next()
+                        val profile = profiles.optJSONObject(profileId) ?: continue
                         val rawGameDir = profile.optString("gameDir").takeIf { it.isNotBlank() }
                         val gameDirectory = if (rawGameDir == null) directory
                             else resolveGameDirectory(root, rawGameDir)
@@ -68,11 +70,14 @@ object SafGameDirectoryScanner {
                                 it.isDirectory && it.name.equals("mods", ignoreCase = true)
                             }
                             val versionId = profile.optString("lastVersionId").takeIf { it.isNotBlank() }
-                            val metadata = versionId?.let { readVersionMetadata(context, directory, it) }
+                            val metadata = versionId?.let {
+                                readVersionMetadata(context, directory, it, gameDirectory)
+                            }
                             val minecraftVersion = detectMinecraftVersion(versionId, metadata)
                             val detectedLoader = detectLoader(versionId, metadata)
-                            results[gameDirectory.uri.toString()] = DiscoveredGameDirectory(
-                                id = gameDirectory.uri.toString(),
+                            val profileDirectoryId = "${profileId}:${gameDirectory.uri}"
+                            results[profileDirectoryId] = DiscoveredGameDirectory(
+                                id = profileDirectoryId,
                                 name = profile.optString("name").ifBlank {
                                     gameDirectory.name ?: "Minecraft profile"
                                 },
@@ -132,18 +137,59 @@ object SafGameDirectoryScanner {
     private fun readVersionMetadata(
         context: Context,
         launcherRoot: DocumentFile,
-        versionId: String
+        versionId: String,
+        gameDirectory: DocumentFile
     ): JSONObject? {
-        val versionsDirectory = launcherRoot.findFile("versions")?.takeIf { it.isDirectory } ?: return null
-        val versionDirectory = versionsDirectory.findFile(versionId)?.takeIf { it.isDirectory } ?: return null
-        val metadataFile = versionDirectory.findFile("$versionId.json")?.takeIf { it.isFile } ?: return null
-        return runCatching {
-            context.contentResolver.openInputStream(metadataFile.uri)
-                ?.bufferedReader()?.use { JSONObject(it.readText()) }
-        }.getOrNull()
+        // Most launchers keep version metadata in the shared launcher root. Some
+        // custom installations also keep a versions directory inside gameDir.
+        val roots = listOf(launcherRoot, gameDirectory).distinctBy { it.uri.toString() }
+        val visited = mutableSetOf<String>()
+        val mergedLibraries = JSONArray()
+        var primary: JSONObject? = null
+        var resolvedBaseVersion: String? = null
+        var currentId = versionId
+
+        while (currentId.isNotBlank() && visited.add(currentId) && visited.size <= 8) {
+            val metadata = roots.firstNotNullOfOrNull { root ->
+                val versionsDirectory = root.findFile("versions")?.takeIf { it.isDirectory }
+                    ?: return@firstNotNullOfOrNull null
+                val versionDirectory = versionsDirectory.findFile(currentId)?.takeIf { it.isDirectory }
+                    ?: return@firstNotNullOfOrNull null
+                val metadataFile = versionDirectory.findFile("$currentId.json")?.takeIf { it.isFile }
+                    ?: return@firstNotNullOfOrNull null
+                runCatching {
+                    context.contentResolver.openInputStream(metadataFile.uri)
+                        ?.bufferedReader()?.use { JSONObject(it.readText()) }
+                }.getOrNull()
+            } ?: break
+
+            if (primary == null) primary = metadata
+            val libraries = metadata.optJSONArray("libraries")
+            if (libraries != null) {
+                for (index in 0 until libraries.length()) {
+                    libraries.optJSONObject(index)?.let { mergedLibraries.put(it) }
+                }
+            }
+
+            val parentId = metadata.optString("inheritsFrom").takeIf { it.isNotBlank() }
+                ?: break
+            if (exactMinecraftVersion.matches(parentId)) {
+                resolvedBaseVersion = parentId
+                break
+            }
+            currentId = parentId
+        }
+
+        return primary?.apply {
+            put("libraries", mergedLibraries)
+            resolvedBaseVersion?.let { put("resolvedBaseVersion", it) }
+        }
     }
 
     internal fun detectMinecraftVersion(versionId: String?, metadata: JSONObject?): String? {
+        val resolvedBase = metadata?.optString("resolvedBaseVersion")?.takeIf { it.isNotBlank() }
+        if (resolvedBase != null && exactMinecraftVersion.matches(resolvedBase)) return resolvedBase
+
         val inherited = metadata?.optString("inheritsFrom")?.takeIf { it.isNotBlank() }
         if (inherited != null && exactMinecraftVersion.matches(inherited)) return inherited
 
@@ -185,6 +231,7 @@ object SafGameDirectoryScanner {
             "net.fabricmc:fabric-loader" in evidence || "fabric-loader" in evidence -> ModLoader.FABRIC
             "org.quiltmc:quilt-loader" in evidence || "quilt-loader" in evidence -> ModLoader.QUILT
             "net.minecraftforge:forge" in evidence || "forge-" in evidence -> ModLoader.FORGE
+            exactMinecraftVersion.matches(versionId.orEmpty()) && metadata != null -> ModLoader.VANILLA
             else -> null
         }
     }
