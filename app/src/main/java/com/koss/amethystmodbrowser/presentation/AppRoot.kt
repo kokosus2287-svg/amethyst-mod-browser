@@ -1,5 +1,6 @@
 package com.koss.amethystmodbrowser.presentation
 
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +11,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,7 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.koss.amethystmodbrowser.presentation.builds.GameProfilesScreen
 import com.koss.amethystmodbrowser.presentation.catalog.ModrinthBrowserScreen
 import com.koss.amethystmodbrowser.presentation.diagnostics.LauncherAccessDiagnosticsScreen
 
@@ -26,7 +34,7 @@ private enum class MainDestination(val label: String) {
     DISCOVER("Обзор"),
     COLLECTIONS("Подборки"),
     LIBRARY("Хранилище"),
-    ACCESS("Доступ"),
+    BUILDS("Сборки"),
     SETTINGS("Настройки")
 }
 
@@ -35,47 +43,117 @@ fun AppRoot(
     activity: ComponentActivity,
     incomingShareMessage: String?
 ) {
+    val prefs = remember(activity) {
+        activity.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    }
+    var darkTheme by remember {
+        mutableStateOf(prefs.getBoolean("dark_theme", false))
+    }
     var destination by remember { mutableStateOf(MainDestination.DISCOVER) }
+    var showAmethystIntegration by remember { mutableStateOf(false) }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                MainDestination.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = destination == item,
-                        onClick = { destination = item },
-                        icon = { },
-                        label = { Text(item.label) }
-                    )
+    val scheme = if (darkTheme) {
+        darkColorScheme()
+    } else {
+        lightColorScheme(
+            background = Color.White,
+            surface = Color.White,
+            onBackground = Color.Black,
+            onSurface = Color.Black
+        )
+    }
+
+    MaterialTheme(colorScheme = scheme) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                bottomBar = {
+                    NavigationBar {
+                        MainDestination.entries.forEach { item ->
+                            NavigationBarItem(
+                                selected = destination == item,
+                                onClick = {
+                                    destination = item
+                                    showAmethystIntegration = false
+                                },
+                                icon = { },
+                                label = { Text(item.label) }
+                            )
+                        }
+                    }
                 }
-            }
-        }
-    ) { contentPadding ->
-        when (destination) {
-            MainDestination.DISCOVER -> Box(
-                modifier = Modifier.fillMaxSize().padding(contentPadding)
-            ) {
-                ModrinthBrowserScreen()
-            }
-            MainDestination.ACCESS -> Box(
-                modifier = Modifier.fillMaxSize().padding(contentPadding)
-            ) {
-                LauncherAccessDiagnosticsScreen(
-                    activity = activity,
-                    incomingShareMessage = incomingShareMessage
-                )
-            }
-            else -> Column(
-                modifier = Modifier.fillMaxSize().padding(contentPadding).padding(24.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(destination.label, style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    "Этот раздел будет подключён на следующем этапе.",
-                    modifier = Modifier.padding(top = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            ) { contentPadding ->
+                when (destination) {
+                    MainDestination.DISCOVER -> Box(
+                        modifier = Modifier.fillMaxSize().padding(contentPadding)
+                    ) {
+                        ModrinthBrowserScreen()
+                    }
+                    MainDestination.BUILDS -> Box(
+                        modifier = Modifier.fillMaxSize().padding(contentPadding)
+                    ) {
+                        GameProfilesScreen()
+                    }
+                    MainDestination.SETTINGS -> {
+                        if (showAmethystIntegration) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(contentPadding)
+                            ) {
+                                TextButton(onClick = { showAmethystIntegration = false }) {
+                                    Text("← Настройки")
+                                }
+                                Text(
+                                    "Настройки интеграции Amethyst",
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                LauncherAccessDiagnosticsScreen(
+                                    activity = activity,
+                                    incomingShareMessage = incomingShareMessage
+                                )
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(contentPadding).padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                Text("Настройки", style = MaterialTheme.typography.headlineSmall)
+                                androidx.compose.foundation.layout.Row(
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Тёмная тема", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            if (darkTheme) "Чёрный фон и белый текст" else "Белый фон и чёрный текст",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    Switch(
+                                        checked = darkTheme,
+                                        onCheckedChange = {
+                                            darkTheme = it
+                                            prefs.edit().putBoolean("dark_theme", it).apply()
+                                        }
+                                    )
+                                }
+                                TextButton(onClick = { showAmethystIntegration = true }) {
+                                    Text("Настройки интеграции Amethyst")
+                                }
+                            }
+                        }
+                    }
+                    else -> Column(
+                        modifier = Modifier.fillMaxSize().padding(contentPadding).padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(destination.label, style = MaterialTheme.typography.headlineMedium)
+                        Text(
+                            "Этот раздел будет подключён на следующем этапе.",
+                            modifier = Modifier.padding(top = 12.dp),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
             }
         }
     }
