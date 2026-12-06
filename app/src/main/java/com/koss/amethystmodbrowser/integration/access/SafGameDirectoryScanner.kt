@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.domain.model.ModLoader
+import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -29,6 +30,7 @@ object SafGameDirectoryScanner {
         val root = DocumentFile.fromTreeUri(context, treeUri)
             ?: throw IllegalStateException("Не удалось открыть выбранную папку")
         require(root.canRead()) { "Нет разрешения на чтение выбранной папки" }
+        ProjectJournal.log(context, component = "Game scanner", event = "Scan started", details = "Root URI=$treeUri")
 
         val queue = ArrayDeque<Pair<DocumentFile, Int>>()
         queue.add(root to 0)
@@ -76,13 +78,12 @@ object SafGameDirectoryScanner {
                             val minecraftVersion = detectMinecraftVersion(versionId, metadata)
                             val detectedLoader = detectLoader(versionId, metadata)
                             val profileName = profile.optString("name").trim().takeIf { it.isNotBlank() }
-                            val displayName = profileName ?: buildString {
-                                if (minecraftVersion != null) append(minecraftVersion)
-                                if (detectedLoader != null && detectedLoader != ModLoader.VANILLA) {
-                                    if (isNotEmpty()) append(" • ")
-                                    append(detectedLoader.name.lowercase().replaceFirstChar { it.uppercase() })
-                                }
-                            }.ifBlank { gameDirectory.name ?: "Minecraft profile" }
+                            val displayName = resolveDisplayName(
+                                profileName = profileName,
+                                folderName = gameDirectory.name,
+                                loader = detectedLoader,
+                                minecraftVersion = minecraftVersion
+                            )
                             // Launcher profile data is authoritative: remove any heuristic entry
                             // for this physical folder, regardless of scan order.
                             results.entries.removeAll { (resultId, result) ->
@@ -106,12 +107,27 @@ object SafGameDirectoryScanner {
                                     append(versionId ?: "не указан")
                                     append(" • JSON версии: ")
                                     append(if (metadata != null) "прочитан" else "не найден")
+                                    append(" • mainClass: ")
+                                    append(metadata?.optString("mainClass")?.takeIf { it.isNotBlank() } ?: "не указан")
+                                    append(" • inheritsFrom: ")
+                                    append(metadata?.optString("inheritsFrom")?.takeIf { it.isNotBlank() } ?: "не указан")
+                                    append(" • libraries: ")
+                                    append(metadataLibraryNames(metadata).joinToString().ifBlank { "нет" })
                                 },
                                 minecraftVersion = minecraftVersion,
                                 loader = detectedLoader
                             )
+                            ProjectJournal.log(
+                                context,
+                                level = if (minecraftVersion == null || detectedLoader == null) "WARN" else "INFO",
+                                component = "Game scanner",
+                                event = "Profile inspected",
+                                details = "name=$displayName; profileId=$profileId; gameDir=${gameDirectory.uri}; versionId=$versionId; minecraft=$minecraftVersion; loader=$detectedLoader; metadata=${metadata != null}; mainClass=${metadata?.optString("mainClass")}; libraries=${metadataLibraryNames(metadata)}"
+                            )
                         }
                     }
+                }.onFailure { error ->
+                    ProjectJournal.log(context, "ERROR", "Game scanner", "launcher_profiles.json parse failed", "directory=$key", error)
                 }
             }
 
@@ -174,7 +190,23 @@ object SafGameDirectoryScanner {
                 }
             }
         }
-        return results.values.sortedBy { it.name.lowercase() }
+        val discovered = results.values.sortedBy { it.name.lowercase() }
+        ProjectJournal.log(
+            context,
+            component = "Game scanner",
+            event = "Scan completed",
+            details = "checkedDirectories=$checked; foundProfiles=${discovered.size}; root=$treeUri"
+        )
+        discovered.forEach { item ->
+            ProjectJournal.log(
+                context,
+                level = if (item.minecraftVersion == null || item.loader == null) "WARN" else "INFO",
+                component = "Game scanner",
+                event = "Discovered game directory",
+                details = "name=${item.name}; uri=${item.directory.uri}; minecraft=${item.minecraftVersion}; loader=${item.loader}; modsDir=${item.modsDirectory?.uri}; evidence=${item.evidence}"
+            )
+        }
+        return discovered
     }
 
     private fun readVersionMetadata(
@@ -196,14 +228,28 @@ object SafGameDirectoryScanner {
             val metadata = roots.firstNotNullOfOrNull { root ->
                 val versionsDirectory = root.findFile("versions")?.takeIf { it.isDirectory }
                     ?: return@firstNotNullOfOrNull null
-                val versionDirectory = versionsDirectory.findFile(currentId)?.takeIf { it.isDirectory }
-                    ?: return@firstNotNullOfOrNull null
-                val metadataFile = versionDirectory.findFile("$currentId.json")?.takeIf { it.isFile }
-                    ?: return@firstNotNullOfOrNull null
-                runCatching {
-                    context.contentResolver.openInputStream(metadataFile.uri)
-                        ?.bufferedReader()?.use { JSONObject(it.readText()) }
-                }.getOrNull()
+                val versionDirectories = runCatching { versionsDirectory.listFiles().filter { it.isDirectory } }
+                    .getOrDefault(emptyList())
+                val exactDirectory = versionDirectories.firstOrNull {
+                    it.name.equals(currentId, ignoreCase = true)
+                }
+                val candidates = listOfNotNull(exactDirectory) +
+                    versionDirectories.filter { it.uri != exactDirectory?.uri }
+                candidates.asSequence().flatMap { versionDirectory ->
+                    runCatching { versionDirectory.listFiles().filter { it.isFile && it.name?.endsWith(".json", true) == true } }
+                        .getOrDefault(emptyList()).asSequence()
+                }.mapNotNull { metadataFile ->
+                    runCatching {
+                        context.contentResolver.openInputStream(metadataFile.uri)
+                            ?.bufferedReader()?.use { JSONObject(it.readText()) }
+                    }.getOrNull()
+                }.firstOrNull { candidate ->
+                    candidate.optString("id").equals(currentId, ignoreCase = true)
+                } ?: exactDirectory?.findFile("$currentId.json")?.let { file ->
+                    runCatching {
+                        context.contentResolver.openInputStream(file.uri)?.bufferedReader()?.use { JSONObject(it.readText()) }
+                    }.getOrNull()
+                }
             } ?: break
 
             if (primary == null) primary = metadata
@@ -247,26 +293,25 @@ object SafGameDirectoryScanner {
         val metadataId = metadata?.optString("id")?.takeIf { it.isNotBlank() }
         if (metadataId != null && exactMinecraftVersion.matches(metadataId)) return metadataId
 
-        if (versionId == null) return null
-        if (exactMinecraftVersion.matches(versionId)) return versionId
+        val id = versionId?.lowercase() ?: return null
+        if (exactMinecraftVersion.matches(id)) return id
+        fabricOrQuiltVersion.find(id)?.groupValues?.getOrNull(1)?.let { return it }
+        minecraftAtStart.find(id)?.groupValues?.getOrNull(1)?.let { return it }
 
-        fabricOrQuiltVersion.find(versionId.lowercase())?.groupValues?.getOrNull(1)?.let { return it }
-        minecraftAtStart.find(versionId)?.groupValues?.getOrNull(1)?.let { return it }
+        // Forge 26.x IDs: 26.3-66.0.13 -> Minecraft 26.3.
+        Regex("""^(\d+\.\d+)-\d+\.""").find(id)?.groupValues?.getOrNull(1)?.let { return it }
         Regex("""^forge-(\d+\.\d+(?:\.\d+)?)(?:-|$)""")
-            .find(versionId.lowercase())?.groupValues?.getOrNull(1)?.let { return it }
+            .find(id)?.groupValues?.getOrNull(1)?.let { return it }
 
-        // NeoForge version 21.4.x corresponds to Minecraft 1.21.4; older
-        // NeoForge 20.4.x corresponds to Minecraft 1.20.4.
-        val neo = Regex("""^neoforge-(\d+)\.(\d+)(?:\.\d+)?$""")
-            .matchEntire(versionId.lowercase())
+        // NeoForge 26.x: 26.3.0.95 -> 26.3; legacy 21.4.0 -> Minecraft 1.21.4.
+        val neo = Regex("""^(?:neoforge[- ])?(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$""")
+            .matchEntire(id)
         if (neo != null) {
-            val major = neo.groupValues[1].toIntOrNull()
-            val minor = neo.groupValues[2].toIntOrNull()
-            if (major != null && minor != null && major in 20..99) {
-                // Legacy NeoForge numbering 20.4.x maps to MC 1.20.4.
-                // New date-based Minecraft versions (26.1+) retain their 26.x form.
-                return if (major >= 26) "$major.$minor" else "1.$major.$minor"
-            }
+            val major = neo.groupValues[1].toIntOrNull() ?: return null
+            val minor = neo.groupValues[2].toIntOrNull() ?: return null
+            val patch = neo.groupValues[3].toIntOrNull() ?: return null
+            if (major in 20..25) return "1.$major.$minor"
+            if (major >= 26) return if (patch == 0) "$major.$minor" else "$major.$minor.$patch"
         }
         return null
     }
@@ -274,6 +319,8 @@ object SafGameDirectoryScanner {
     internal fun detectLoader(versionId: String?, metadata: JSONObject?): ModLoader? {
         val evidence = buildString {
             append(versionId.orEmpty().lowercase())
+            append(' ')
+            append(metadata?.optString("mainClass").orEmpty().lowercase())
             append(' ')
             val libraries = metadata?.optJSONArray("libraries")
             if (libraries != null) {
@@ -284,12 +331,41 @@ object SafGameDirectoryScanner {
             }
         }
         return when {
-            "net.neoforged" in evidence || "neoforge" in evidence -> ModLoader.NEOFORGE
-            "net.fabricmc:fabric-loader" in evidence || "fabric-loader" in evidence -> ModLoader.FABRIC
-            "org.quiltmc:quilt-loader" in evidence || "quilt-loader" in evidence -> ModLoader.QUILT
-            "net.minecraftforge:forge" in evidence || "forge-" in evidence -> ModLoader.FORGE
+            "net.neoforged" in evidence || "neoforged.fml" in evidence || "neoforge" in evidence -> ModLoader.NEOFORGE
+            "net.fabricmc:fabric-loader" in evidence || "net.fabricmc.loader" in evidence || "fabric-loader" in evidence -> ModLoader.FABRIC
+            "org.quiltmc:quilt-loader" in evidence || "org.quiltmc.loader" in evidence || "quilt-loader" in evidence -> ModLoader.QUILT
+            "net.minecraftforge:forge" in evidence || "net.minecraftforge.bootstrap" in evidence || "forge-" in evidence -> ModLoader.FORGE
             exactMinecraftVersion.matches(versionId.orEmpty()) && metadata != null -> ModLoader.VANILLA
             else -> null
+        }
+    }
+
+    internal fun resolveDisplayName(
+        profileName: String?,
+        folderName: String?,
+        loader: ModLoader?,
+        minecraftVersion: String?
+    ): String {
+        val folder = folderName?.trim().orEmpty()
+        val name = profileName?.trim().orEmpty()
+        val loaderLabel = loader?.name?.lowercase()?.replaceFirstChar { it.uppercase() }.orEmpty()
+        val genericLoaderName = name.isNotBlank() && loaderLabel.isNotBlank() &&
+            name.equals(loaderLabel, ignoreCase = true)
+        if (name.isNotBlank() && !genericLoaderName) return name
+        if (folder.isNotBlank()) return folder
+        return buildString {
+            if (minecraftVersion != null) append(minecraftVersion)
+            if (loader != null && loader != ModLoader.VANILLA) {
+                if (isNotEmpty()) append(" • ")
+                append(loaderLabel)
+            }
+        }.ifBlank { "Minecraft profile" }
+    }
+
+    private fun metadataLibraryNames(metadata: JSONObject?): List<String> {
+        val libraries = metadata?.optJSONArray("libraries") ?: return emptyList()
+        return (0 until libraries.length()).mapNotNull { index ->
+            libraries.optJSONObject(index)?.optString("name")?.takeIf { it.isNotBlank() }
         }
     }
 
