@@ -130,17 +130,20 @@ class ModVersionStore(context: Context) {
 
         val sourceMods = sourceBuildDirectory?.findFile("mods")?.takeIf { it.isDirectory }
         val sourceInMods = sourceMods?.findFile(artifact.fileName)?.takeIf { it.isFile }
+        fun openArchivedSource(): InputStream {
+            val archived = File(objects, "$expectedHash.jar")
+            check(archived.isFile && sha256(archived) == expectedHash) {
+                "Оригинал отсутствует или повреждён и в исходной сборке, и в хранилище"
+            }
+            return archived.inputStream()
+        }
         val sourceStream: () -> InputStream = if (
             sourceInMods != null &&
             appContext.contentResolver.openInputStream(sourceInMods.uri)?.use(::sha256) == expectedHash
         ) {
             { appContext.contentResolver.openInputStream(sourceInMods.uri) ?: error("Не удалось прочитать исходный JAR") }
         } else {
-            val archived = File(objects, "$expectedHash.jar")
-            check(archived.isFile && sha256(archived) == expectedHash) {
-                "Оригинал отсутствует или повреждён и в исходной сборке, и в хранилище"
-            }
-            { archived.inputStream() }
+            { openArchivedSource() }
         }
 
         // If this exact content already exists in the destination, do not create a duplicate.
