@@ -101,14 +101,12 @@ fun GameBuildDetailScreen(directory: DiscoveredGameDirectory, onBack: () -> Unit
         }
         Text("Minecraft: ${directory.minecraftVersion ?: "не определена"} • ${directory.loader?.name?.lowercase() ?: "загрузчик неизвестен"}")
         if (directory.evidence.isNotBlank()) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Определение версии", style = MaterialTheme.typography.titleSmall)
-                    Text(directory.evidence, style = MaterialTheme.typography.bodySmall,
-                        maxLines = if (showAllEvidence) Int.MAX_VALUE else 3)
-                    TextButton(onClick = { showAllEvidence = !showAllEvidence }) {
-                        Text(if (showAllEvidence) "Свернуть" else "Показать всё")
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { showAllEvidence = !showAllEvidence }) {
+                    Text(if (showAllEvidence) "Скрыть технические сведения" else "Показать технические сведения")
+                }
+                if (showAllEvidence) {
+                    Text(directory.evidence, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
