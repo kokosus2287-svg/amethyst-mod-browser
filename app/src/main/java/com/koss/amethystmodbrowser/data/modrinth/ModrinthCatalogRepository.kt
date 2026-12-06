@@ -140,7 +140,12 @@ class ModrinthCatalogRepository : ModCatalogRepository {
         val json = getJsonArray("https://api.modrinth.com/v2/tag/loader")
         buildList {
             for (i in 0 until json.length()) {
-                json.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                val item = json.optJSONObject(i) ?: continue
+                val supportedTypes = item.optJSONArray("supported_project_types") ?: continue
+                val supportsMods = (0 until supportedTypes.length())
+                    .any { supportedTypes.optString(it) == "mod" }
+                if (!supportsMods) continue
+                item.optString("name").takeIf { it.isNotBlank() }?.let(::add)
             }
         }.distinct().sorted()
     }
