@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.integration.access.AccessPathProbe
+import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import com.koss.amethystmodbrowser.integration.access.LauncherCandidate
 import com.koss.amethystmodbrowser.integration.access.LauncherDiscovery
 import com.koss.amethystmodbrowser.integration.shizuku.ShizukuProbeBridge
@@ -129,6 +130,7 @@ fun LauncherAccessDiagnosticsScreen(
             }.getOrDefault(false)
             treeUri = uri
             preferences.edit().putString(PREF_TREE_URI, uri.toString()).apply()
+            ProjectJournal.log(context, component = "Folder access", event = "SAF tree selected", details = "uri=$uri; flags=$accessFlags; persistable=$persisted")
             scope.launch {
                 isBusy = true
                 treeReport = withContext(Dispatchers.IO) {
@@ -161,6 +163,7 @@ fun LauncherAccessDiagnosticsScreen(
                 }
             }.getOrDefault(false)
             documentUri = uri
+            ProjectJournal.log(context, component = "Folder access", event = "OPEN_DOCUMENT selected", details = "uri=$uri; flags=$accessFlags; persistable=$persisted")
             if (persisted) {
                 preferences.edit().putString(PREF_DOCUMENT_URI, uri.toString()).apply()
             }
@@ -180,7 +183,9 @@ fun LauncherAccessDiagnosticsScreen(
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
             documentReport = "ACTION_GET_CONTENT отменён"
+            ProjectJournal.log(context, "WARN", "Folder access", "GET_CONTENT cancelled")
         } else {
+            ProjectJournal.log(context, component = "Folder access", event = "GET_CONTENT selected", details = "uri=$uri")
             scope.launch {
                 isBusy = true
                 documentReport = withContext(Dispatchers.IO) {
@@ -197,7 +202,9 @@ fun LauncherAccessDiagnosticsScreen(
         val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
         if (uri == null) {
             createDocumentReport = "ACTION_CREATE_DOCUMENT отменён"
+            ProjectJournal.log(context, "WARN", "Folder access", "CREATE_DOCUMENT cancelled")
         } else {
+            ProjectJournal.log(context, component = "Folder access", event = "CREATE_DOCUMENT returned URI", details = "uri=$uri")
             scope.launch {
                 isBusy = true
                 createDocumentReport = withContext(Dispatchers.IO) {
@@ -217,6 +224,7 @@ fun LauncherAccessDiagnosticsScreen(
     val shizukuBridge = remember(context) { ShizukuProbeBridge(context) }
     DisposableEffect(shizukuBridge) {
         shizukuBridge.onConnectionChanged = { connected ->
+            ProjectJournal.log(context, level = if (connected) "INFO" else "WARN", component = "Shizuku", event = if (connected) "UserService connected" else "UserService disconnected")
             shizukuConnected = connected
             shizukuReport = if (connected) {
                 "Shizuku UserService подключён"
@@ -475,6 +483,7 @@ fun LauncherAccessDiagnosticsScreen(
                         isBusy = true
                         val snapshot = withContext(Dispatchers.IO) { AccessPathProbe.inspect(path) }
                         directPathReport = AccessPathProbe.format(snapshot)
+                        ProjectJournal.log(context, level = if (snapshot.readable) "INFO" else "WARN", component = "Folder access", event = "Direct path inspected", details = "path=$path; result=$directPathReport")
                         isBusy = false
                     }
                 }
@@ -489,6 +498,7 @@ fun LauncherAccessDiagnosticsScreen(
                         isBusy = true
                         val result = withContext(Dispatchers.IO) { AccessPathProbe.testWrite(path) }
                         directWriteReport = "${if (result.success) "PASS" else "FAIL"}: ${result.details}"
+                        ProjectJournal.log(context, level = if (result.success) "INFO" else "ERROR", component = "Folder access", event = "Direct write probe", details = "path=$path; result=${result.details}")
                         isBusy = false
                     }
                 }
@@ -550,6 +560,7 @@ fun LauncherAccessDiagnosticsScreen(
                         shizukuReport = withContext(Dispatchers.IO) {
                             shizukuBridge.inspect(path)
                         }
+                        ProjectJournal.log(context, component = "Shizuku", event = "Path inspection", details = "path=$path; result=$shizukuReport")
                         isBusy = false
                     }
                 }
@@ -565,6 +576,7 @@ fun LauncherAccessDiagnosticsScreen(
                         shizukuReport = withContext(Dispatchers.IO) {
                             shizukuBridge.testWrite(path)
                         }
+                        ProjectJournal.log(context, level = if (shizukuReport.startsWith("PASS")) "INFO" else "WARN", component = "Shizuku", event = "Write probe", details = "path=$path; result=$shizukuReport")
                         isBusy = false
                     }
                 }
