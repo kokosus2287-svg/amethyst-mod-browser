@@ -12,7 +12,9 @@ data class DiscoveredGameDirectory(
     val name: String,
     val directory: DocumentFile,
     val modsDirectory: DocumentFile?,
-    val evidence: String
+    val evidence: String,
+    val minecraftVersion: String? = null,
+    val loader: com.koss.amethystmodbrowser.domain.model.ModLoader? = null
 )
 
 object SafGameDirectoryScanner {
@@ -72,7 +74,19 @@ object SafGameDirectoryScanner {
                                 },
                                 directory = gameDirectory,
                                 modsDirectory = mods,
-                                evidence = "Путь сборки найден в launcher_profiles.json"
+                                evidence = "Путь сборки найден в launcher_profiles.json",
+                                minecraftVersion = profile.optString("lastVersionId").let { id ->
+                                    Regex("""\\d+\\.\\d+(?:\\.\\d+)?""").find(id)?.value
+                                },
+                                loader = profile.optString("lastVersionId").lowercase().let { id ->
+                                    when {
+                                        "fabric" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.FABRIC
+                                        "neoforge" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.NEOFORGE
+                                        "forge" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.FORGE
+                                        "quilt" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.QUILT
+                                        else -> null
+                                    }
+                                }
                             )
                         }
                     }
