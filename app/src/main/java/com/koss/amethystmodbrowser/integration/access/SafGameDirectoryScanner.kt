@@ -3,9 +3,9 @@ package com.koss.amethystmodbrowser.integration.access
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.koss.amethystmodbrowser.domain.model.ModLoader
 import org.json.JSONObject
 import java.io.IOException
-import java.io.InputStreamReader
 
 data class DiscoveredGameDirectory(
     val id: String,
@@ -14,12 +14,15 @@ data class DiscoveredGameDirectory(
     val modsDirectory: DocumentFile?,
     val evidence: String,
     val minecraftVersion: String? = null,
-    val loader: com.koss.amethystmodbrowser.domain.model.ModLoader? = null
+    val loader: ModLoader? = null
 )
 
 object SafGameDirectoryScanner {
     private const val MAX_DEPTH = 10
     private const val MAX_DIRECTORIES = 4000
+    private val exactMinecraftVersion = Regex("""^\d+\.\d+(?:\.\d+)?$""")
+    private val minecraftAtStart = Regex("""^(\d+\.\d+(?:\.\d+)?)(?:-|$)""")
+    private val fabricOrQuiltVersion = Regex("""(?:fabric|quilt)-loader-[^-]+-(\d+\.\d+(?:\.\d+)?)""")
 
     fun scan(context: Context, treeUri: Uri): List<DiscoveredGameDirectory> {
         val root = DocumentFile.fromTreeUri(context, treeUri)
@@ -42,12 +45,10 @@ object SafGameDirectoryScanner {
             val children = runCatching { directory.listFiles().toList() }.getOrDefault(emptyList())
             val dirs = children.filter { it.isDirectory }
             val names = dirs.mapNotNull { it.name?.lowercase() }.toSet()
-
-            // Amethyst profiles can point at custom gameDir paths outside .minecraft.
-            // Resolve those paths relative to the user-granted SAF tree.
             val launcherProfiles = children.firstOrNull {
                 it.isFile && it.name.equals("launcher_profiles.json", ignoreCase = true)
             }
+
             if (launcherProfiles != null) {
                 runCatching {
                     val json = context.contentResolver.openInputStream(launcherProfiles.uri)
@@ -56,8 +57,7 @@ object SafGameDirectoryScanner {
                     val profiles = json.optJSONObject("profiles") ?: JSONObject()
                     val iterator = profiles.keys()
                     while (iterator.hasNext()) {
-                        val profileKey = iterator.next()
-                        val profile = profiles.optJSONObject(profileKey) ?: continue
+                        val profile = profiles.optJSONObject(iterator.next()) ?: continue
                         val rawGameDir = profile.optString("gameDir").takeIf { it.isNotBlank() }
                         val gameDirectory = if (rawGameDir == null) directory
                             else resolveGameDirectory(root, rawGameDir)
@@ -67,6 +67,10 @@ object SafGameDirectoryScanner {
                             val mods = gameChildren.firstOrNull {
                                 it.isDirectory && it.name.equals("mods", ignoreCase = true)
                             }
+                            val versionId = profile.optString("lastVersionId").takeIf { it.isNotBlank() }
+                            val metadata = versionId?.let { readVersionMetadata(context, directory, it) }
+                            val minecraftVersion = detectMinecraftVersion(versionId, metadata)
+                            val detectedLoader = detectLoader(versionId, metadata)
                             results[gameDirectory.uri.toString()] = DiscoveredGameDirectory(
                                 id = gameDirectory.uri.toString(),
                                 name = profile.optString("name").ifBlank {
@@ -74,49 +78,50 @@ object SafGameDirectoryScanner {
                                 },
                                 directory = gameDirectory,
                                 modsDirectory = mods,
-                                evidence = "Путь сборки найден в launcher_profiles.json",
-                                minecraftVersion = profile.optString("lastVersionId").let { id ->
-                                    Regex("""\d+\.\d+(?:\.\d+)?""").find(id)?.value
+                                evidence = buildString {
+                                    append("Профиль из launcher_profiles.json")
+                                    append(" • Minecraft: ")
+                                    append(minecraftVersion ?: "не удалось определить")
+                                    append(" • Загрузчик: ")
+                                    append(detectedLoader?.name?.lowercase() ?: "не удалось определить")
                                 },
-                                loader = profile.optString("lastVersionId").lowercase().let { id ->
-                                    when {
-                                        "fabric" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.FABRIC
-                                        "neoforge" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.NEOFORGE
-                                        "forge" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.FORGE
-                                        "quilt" in id -> com.koss.amethystmodbrowser.domain.model.ModLoader.QUILT
-                                        else -> null
-                                    }
-                                }
+                                minecraftVersion = minecraftVersion,
+                                loader = detectedLoader
                             )
                         }
                     }
                 }
             }
+
+            // Do not treat .minecraft/versions as a profile: it only contains version JARs.
             val hasMods = names.contains("mods")
-            val hasGameData = names.any { it in setOf("config", "resourcepacks", "saves", "shaderpacks") }
+            val gameDataNames = setOf("config", "resourcepacks", "saves", "shaderpacks")
+            val matchingGameData = names.intersect(gameDataNames)
             val folderName = directory.name.orEmpty()
             val isLauncherRoot = launcherProfiles != null
-            val looksLikeGameRoot = !isLauncherRoot && (hasMods ||
-                (hasGameData && folderName.lowercase() !in setOf("android", "data", "files", "custom_instances")))
+            val looksLikeGameRoot = !isLauncherRoot && (
+                hasMods || matchingGameData.size >= 2
+            ) && folderName.lowercase() !in setOf(
+                "android", "data", "files", "custom_instances", "versions"
+            )
 
             if (looksLikeGameRoot) {
                 val mods = dirs.firstOrNull { it.name.equals("mods", ignoreCase = true) }
-                val evidence = when {
-                    hasMods -> "Найдена папка mods"
-                    else -> "Найдены игровые папки: ${names.filter { it in setOf("config", "resourcepacks", "saves", "shaderpacks") }.joinToString()}"
-                }
                 results[key] = DiscoveredGameDirectory(
                     id = key,
                     name = folderName.ifBlank { "Игровая папка" },
                     directory = directory,
                     modsDirectory = mods,
-                    evidence = evidence
+                    evidence = if (hasMods) "Найдена папка mods" else
+                        "Найдены игровые папки: ${matchingGameData.joinToString()}",
+                    minecraftVersion = null,
+                    loader = null
                 )
             }
 
             dirs.forEach { child ->
                 val name = child.name.orEmpty().lowercase()
-                if (name !in setOf(".git", "cache", "caches", "logs", "libraries", "assets")) {
+                if (name !in setOf(".git", "cache", "caches", "logs", "libraries", "assets", "versions")) {
                     queue.add(child to depth + 1)
                 }
             }
@@ -124,8 +129,68 @@ object SafGameDirectoryScanner {
         return results.values.sortedBy { it.name.lowercase() }
     }
 
+    private fun readVersionMetadata(
+        context: Context,
+        launcherRoot: DocumentFile,
+        versionId: String
+    ): JSONObject? {
+        val versionsDirectory = launcherRoot.findFile("versions")?.takeIf { it.isDirectory } ?: return null
+        val versionDirectory = versionsDirectory.findFile(versionId)?.takeIf { it.isDirectory } ?: return null
+        val metadataFile = versionDirectory.findFile("$versionId.json")?.takeIf { it.isFile } ?: return null
+        return runCatching {
+            context.contentResolver.openInputStream(metadataFile.uri)
+                ?.bufferedReader()?.use { JSONObject(it.readText()) }
+        }.getOrNull()
+    }
+
+    internal fun detectMinecraftVersion(versionId: String?, metadata: JSONObject?): String? {
+        val inherited = metadata?.optString("inheritsFrom")?.takeIf { it.isNotBlank() }
+        if (inherited != null && exactMinecraftVersion.matches(inherited)) return inherited
+
+        val metadataId = metadata?.optString("id")?.takeIf { it.isNotBlank() }
+        if (metadataId != null && exactMinecraftVersion.matches(metadataId)) return metadataId
+
+        if (versionId == null) return null
+        if (exactMinecraftVersion.matches(versionId)) return versionId
+
+        fabricOrQuiltVersion.find(versionId.lowercase())?.groupValues?.getOrNull(1)?.let { return it }
+        minecraftAtStart.find(versionId)?.groupValues?.getOrNull(1)?.let { return it }
+
+        // NeoForge version 21.4.x corresponds to Minecraft 1.21.4; older
+        // NeoForge 20.4.x corresponds to Minecraft 1.20.4.
+        val neo = Regex("""^neoforge-(\d+)\.(\d+)(?:\.\d+)?$""")
+            .matchEntire(versionId.lowercase())
+        if (neo != null) {
+            val major = neo.groupValues[1].toIntOrNull()
+            val minor = neo.groupValues[2].toIntOrNull()
+            if (major != null && minor != null && major in 20..99) return "1.$major.$minor"
+        }
+        return null
+    }
+
+    internal fun detectLoader(versionId: String?, metadata: JSONObject?): ModLoader? {
+        val evidence = buildString {
+            append(versionId.orEmpty().lowercase())
+            append(' ')
+            val libraries = metadata?.optJSONArray("libraries")
+            if (libraries != null) {
+                for (i in 0 until libraries.length()) {
+                    append(libraries.optJSONObject(i)?.optString("name").orEmpty().lowercase())
+                    append(' ')
+                }
+            }
+        }
+        return when {
+            "net.neoforged" in evidence || "neoforge" in evidence -> ModLoader.NEOFORGE
+            "net.fabricmc:fabric-loader" in evidence || "fabric-loader" in evidence -> ModLoader.FABRIC
+            "org.quiltmc:quilt-loader" in evidence || "quilt-loader" in evidence -> ModLoader.QUILT
+            "net.minecraftforge:forge" in evidence || "forge-" in evidence -> ModLoader.FORGE
+            else -> null
+        }
+    }
+
     private fun resolveGameDirectory(root: DocumentFile, rawPath: String): DocumentFile? {
-        var relative = rawPath.replace('\\', '/')
+        var relative = rawPath.replace('\\\\', '/')
         val filesMarker = "/files/"
         if (relative.contains(filesMarker)) {
             relative = relative.substringAfter(filesMarker)
