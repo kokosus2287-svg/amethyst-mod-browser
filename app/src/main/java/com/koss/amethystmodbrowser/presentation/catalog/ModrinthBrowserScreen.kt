@@ -54,12 +54,14 @@ fun ModrinthBrowserScreen() {
     var searchText by remember { mutableStateOf("") }
     var gameVersion by remember { mutableStateOf("") }
     var loader by remember { mutableStateOf("Любой") }
+    var gameVersionOptions by remember { mutableStateOf(listOf("Любая")) }
+    var gameVersionMenu by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<ModProject>>(emptyList()) }
     var selectedProject by remember { mutableStateOf<ModProject?>(null) }
     var projectBody by remember { mutableStateOf("") }
     var versions by remember { mutableStateOf<List<ModVersion>>(emptyList()) }
     var selectedVersion by remember { mutableStateOf<ModVersion?>(null) }
-    var favorites by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorite_projects", emptySet())?.toSet().orEmpty()) }
     var showFilters by remember { mutableStateOf(false) }
     var showFolderSettings by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Выбери папку Amethyst или начни поиск модов.") }
@@ -125,6 +127,8 @@ fun ModrinthBrowserScreen() {
         }
     }
 
+    LaunchedEffect(Unit) { catalog.getGameVersions().onSuccess { gameVersionOptions = listOf("Любая") + it } }
+
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
     val derivedVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.distinct()
     val derivedLoaders = selectedDirectories.mapNotNull { it.loader }.distinct()
@@ -184,12 +188,21 @@ fun ModrinthBrowserScreen() {
                 label = { Text("Название мода") }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = versionFieldValue, onValueChange = { gameVersion = it },
-                    enabled = selectedDirectoryIds.isEmpty(),
-                    modifier = Modifier.weight(1f), singleLine = true,
-                    label = { Text("Версия Minecraft (необязательно)") }
-                )
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(
+                        enabled = selectedDirectoryIds.isEmpty(),
+                        onClick = { gameVersionMenu = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Minecraft: $versionFieldValue") }
+                    DropdownMenu(expanded = gameVersionMenu, onDismissRequest = { gameVersionMenu = false }) {
+                        gameVersionOptions.take(60).forEach { option ->
+                            DropdownMenuItem(text = { Text(option) }, onClick = {
+                                gameVersion = if (option == "Любая") "" else option
+                                gameVersionMenu = false
+                            })
+                        }
+                    }
+                }
                 var loaderExpanded by remember { mutableStateOf(false) }
                 Box {
                     OutlinedButton(enabled = selectedDirectoryIds.isEmpty(), onClick = { loaderExpanded = true }) { Text(loaderFieldValue) }
@@ -230,7 +243,7 @@ fun ModrinthBrowserScreen() {
                 Spacer(Modifier.weight(1f))
                 TextButton(onClick = {
                     val id = project.platformProjectId
-                    favorites = if (id in favorites) favorites - id else favorites + id
+                    favorites = (if (id in favorites) favorites - id else favorites + id).also { prefs.edit().putStringSet("favorite_projects", it).apply() }
                 }) { Text(if (project.platformProjectId in favorites) "★ В избранном" else "☆ Избранное") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
