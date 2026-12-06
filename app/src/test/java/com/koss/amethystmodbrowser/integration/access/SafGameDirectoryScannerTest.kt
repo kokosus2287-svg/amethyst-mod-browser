@@ -40,6 +40,6 @@ class SafGameDirectoryScannerTest {
 
     @Test
     fun vanillaVersionHasNoModLoader() {
-        assertNull(SafGameDirectoryScanner.detectLoader("1.21.1", JSONObject()))
+        assertNull(SafGameDirectoryScanner.detectLoader("1.21.1", null))
     }
 }
