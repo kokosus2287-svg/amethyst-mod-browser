@@ -51,147 +51,158 @@ fun GameProfilesScreen() {
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var busy by remember { mutableStateOf(false) }
+    var openedBuild by remember { mutableStateOf<com.koss.amethystmodbrowser.integration.access.DiscoveredGameDirectory?>(null) }
 
-    fun scan(uri: Uri) {
-        busy = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching { SafGameDirectoryScanner.scan(context, uri) }
+    if (openedBuild != null) {
+        GameBuildDetailScreen(directory = openedBuild!!, onBack = { openedBuild = null })
+    } else {
+        fun scan(uri: Uri) {
+            busy = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { SafGameDirectoryScanner.scan(context, uri) }
+                }
+                val previouslySelected = GameProfilesSession.selectedIds
+                GameProfilesSession.directories = result.getOrElse { emptyList() }
+                val validIds = GameProfilesSession.directories.map { it.id }.toSet()
+                GameProfilesSession.selectedIds = GameProfilesSession.directories
+                    .filter { it.id in previouslySelected || it.directory.uri.toString() in previouslySelected }
+                    .map { it.id }
+                    .filter { it in validIds }
+                    .toSet()
+                prefs.edit().putStringSet(SELECTED_IDS_KEY, GameProfilesSession.selectedIds).apply()
+                GameProfilesSession.scanMessage = result.fold(
+                    onSuccess = { "Сканирование завершено. Найдено сборок: ${it.size}." },
+                    onFailure = { "Ошибка сканирования: ${it.message}" }
+                )
+                result.exceptionOrNull()?.let { error ->
+                    ProjectJournal.log(
+                        context, "ERROR", "Game scanner", "Scan failed",
+                        "rootUri=$uri; message=${error.message}", error
+                    )
+                }
+                busy = false
             }
-            val previouslySelected = GameProfilesSession.selectedIds
-            GameProfilesSession.directories = result.getOrElse { emptyList() }
-            val validIds = GameProfilesSession.directories.map { it.id }.toSet()
-            // Migrate old URI-only selections to the new profile-specific IDs.
-            GameProfilesSession.selectedIds = GameProfilesSession.directories
-                .filter { it.id in previouslySelected || it.directory.uri.toString() in previouslySelected }
-                .map { it.id }
-                .filter { it in validIds }
-                .toSet()
-            prefs.edit().putStringSet(SELECTED_IDS_KEY, GameProfilesSession.selectedIds).apply()
-            GameProfilesSession.scanMessage = result.fold(
-                onSuccess = { "Сканирование завершено. Найдено сборок: ${it.size}." },
-                onFailure = { "Ошибка сканирования: ${it.message}" }
-            )
-            result.exceptionOrNull()?.let { error ->
-                ProjectJournal.log(
-                    context, "ERROR", "Game scanner", "Scan failed",
-                    "rootUri=$uri; message=${error.message}", error
+        }
+
+        val folderPicker = rememberLauncherForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+            if (uri != null) {
+                val flags = result.data?.flags ?: 0
+                val accessFlags = flags and (
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                runCatching {
+                    if (accessFlags != 0) context.contentResolver.takePersistableUriPermission(uri, accessFlags)
+                }
+                GameProfilesSession.treeUri = uri
+                prefs.edit().putString(TREE_URI_KEY, uri.toString()).apply()
+                ProjectJournal.log(context, component = "Folder access", event = "SAF tree selected", details = "uri=$uri; returnedFlags=$flags; persistableFlags=$accessFlags")
+                scan(uri)
+            } else {
+                GameProfilesSession.scanMessage = "Выбор папки отменён."
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            val saved = prefs.getString(TREE_URI_KEY, null)?.let(Uri::parse)
+            if (GameProfilesSession.treeUri == null) GameProfilesSession.treeUri = saved
+            if (GameProfilesSession.selectedIds.isEmpty()) {
+                GameProfilesSession.selectedIds = prefs.getStringSet(SELECTED_IDS_KEY, emptySet())?.toSet().orEmpty()
+            }
+            if (GameProfilesSession.directories.isEmpty() && GameProfilesSession.treeUri != null) {
+                scan(GameProfilesSession.treeUri!!)
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Text("Сборки", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Выбери общую папку Amethyst. Сканер найдёт профили и пользовательские gameDir, в том числе расположенные вне .minecraft.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                            addFlags(
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                            )
+                        }
+                        folderPicker.launch(intent)
+                    }) {
+                        Text(if (GameProfilesSession.treeUri == null) "Выбрать папку Amethyst" else "Изменить папку")
+                    }
+                    OutlinedButton(
+                        enabled = GameProfilesSession.treeUri != null && !busy,
+                        onClick = { GameProfilesSession.treeUri?.let(::scan) }
+                    ) { Text("Обновить") }
+                }
+                Text(GameProfilesSession.scanMessage, style = MaterialTheme.typography.bodySmall)
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(
+                    "Отмечено сборок: ${GameProfilesSession.selectedIds.size}",
+                    style = MaterialTheme.typography.titleSmall
                 )
             }
-            busy = false
-        }
-    }
-
-    val folderPicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
-        if (uri != null) {
-            val flags = result.data?.flags ?: 0
-            val accessFlags = flags and (
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            runCatching {
-                if (accessFlags != 0) context.contentResolver.takePersistableUriPermission(uri, accessFlags)
-            }
-            GameProfilesSession.treeUri = uri
-            prefs.edit().putString(TREE_URI_KEY, uri.toString()).apply()
-            ProjectJournal.log(context, component = "Folder access", event = "SAF tree selected", details = "uri=$uri; returnedFlags=$flags; persistableFlags=$accessFlags")
-            scan(uri)
-        } else {
-            GameProfilesSession.scanMessage = "Выбор папки отменён."
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        val saved = prefs.getString(TREE_URI_KEY, null)?.let(Uri::parse)
-        if (GameProfilesSession.treeUri == null) GameProfilesSession.treeUri = saved
-        if (GameProfilesSession.selectedIds.isEmpty()) {
-            GameProfilesSession.selectedIds = prefs.getStringSet(SELECTED_IDS_KEY, emptySet())?.toSet().orEmpty()
-        }
-        if (GameProfilesSession.directories.isEmpty() && GameProfilesSession.treeUri != null) {
-            scan(GameProfilesSession.treeUri!!)
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("Сборки", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Выбери общую папку Amethyst. Сканер найдёт профили и пользовательские gameDir, в том числе расположенные вне .minecraft.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
-                                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            if (GameProfilesSession.directories.isEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Text(
+                            "Сборки пока не найдены. Проверь доступ к папке Amethyst и запусти сканирование ещё раз.",
+                            modifier = Modifier.padding(16.dp)
                         )
                     }
-                    folderPicker.launch(intent)
-                }) {
-                    Text(if (GameProfilesSession.treeUri == null) "Выбрать папку Amethyst" else "Изменить папку")
                 }
-                OutlinedButton(
-                    enabled = GameProfilesSession.treeUri != null && !busy,
-                    onClick = { GameProfilesSession.treeUri?.let(::scan) }
-                ) { Text("Обновить") }
             }
-            Text(GameProfilesSession.scanMessage, style = MaterialTheme.typography.bodySmall)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(
-                "Отмечено сборок: ${GameProfilesSession.selectedIds.size}",
-                style = MaterialTheme.typography.titleSmall
-            )
-        }
-        if (GameProfilesSession.directories.isEmpty()) {
-            item {
+            items(GameProfilesSession.directories, key = { it.id }) { directory ->
                 Card(Modifier.fillMaxWidth()) {
-                    Text(
-                        "Сборки пока не найдены. Проверь доступ к папке Amethyst и запусти сканирование ещё раз.",
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            }
-        }
-        items(GameProfilesSession.directories, key = { it.id }) { directory ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = directory.id in GameProfilesSession.selectedIds,
-                        onCheckedChange = { checked ->
-                            GameProfilesSession.selectedIds =
-                                if (checked) GameProfilesSession.selectedIds + directory.id
-                                else GameProfilesSession.selectedIds - directory.id
-                            prefs.edit().putStringSet(SELECTED_IDS_KEY, GameProfilesSession.selectedIds).apply()
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = directory.id in GameProfilesSession.selectedIds,
+                                onCheckedChange = { checked ->
+                                    GameProfilesSession.selectedIds =
+                                        if (checked) GameProfilesSession.selectedIds + directory.id
+                                        else GameProfilesSession.selectedIds - directory.id
+                                    prefs.edit().putStringSet(SELECTED_IDS_KEY, GameProfilesSession.selectedIds).apply()
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(directory.name, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Minecraft: ${directory.minecraftVersion ?: "не определена"}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "Загрузчик: ${directory.loader?.name?.lowercase() ?: "не определён"}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    if (directory.modsDirectory == null) "Папка mods не найдена"
+                                    else "Папка mods найдена",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                         }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(directory.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Minecraft: ${directory.minecraftVersion ?: "не определена"}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            "Загрузчик: ${directory.loader?.name?.lowercase() ?: "не определён"}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(directory.evidence, style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            if (directory.modsDirectory == null) "Папка mods будет создана при установке"
-                            else "Папка mods найдена",
-                            style = MaterialTheme.typography.labelSmall
-                        )
+                        OutlinedButton(
+                            onClick = { openedBuild = directory },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Открыть сборку")
+                        }
                     }
                 }
             }
