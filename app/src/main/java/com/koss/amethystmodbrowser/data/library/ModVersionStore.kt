@@ -86,6 +86,36 @@ class ModVersionStore(context: Context) {
         writeIndex(entries)
     }
 
+    @Synchronized
+    fun installToBuild(artifact: StoredModArtifact, gameDirectory: DocumentFile, buildId: String): String {
+        require(gameDirectory.isDirectory && gameDirectory.canWrite()) {
+            "Нет доступа на запись в выбранную сборку"
+        }
+        val source = File(objects, "${artifact.sha256}.jar")
+        check(source.isFile && sha256(source) == artifact.sha256) {
+            "Оригинал в хранилище отсутствует или повреждён"
+        }
+        val mods = gameDirectory.findFile("mods")?.takeIf { it.isDirectory }
+            ?: gameDirectory.createDirectory("mods")
+            ?: error("Не удалось создать папку mods")
+        val existing = mods.findFile(artifact.fileName)
+        check(existing == null) {
+            "Файл ${artifact.fileName} уже существует. Он не был перезаписан."
+        }
+        val destination = mods.createFile("application/java-archive", artifact.fileName)
+            ?: error("Не удалось создать JAR в папке mods")
+        try {
+            appContext.contentResolver.openOutputStream(destination.uri, "wt")?.use { output ->
+                source.inputStream().use { it.copyTo(output) }
+            } ?: error("Не удалось открыть файл назначения")
+            markInstalled(artifact.sha256, buildId)
+            return artifact.fileName
+        } catch (error: Exception) {
+            destination.delete()
+            throw error
+        }
+    }
+
     private fun register(
         sourceFile: File,
         fileName: String,
@@ -118,8 +148,8 @@ class ModVersionStore(context: Context) {
             sha256 = hash,
             fileName = fileName,
             sizeBytes = destination.length(),
-            displayName = version?.let { it.versionName }?.takeIf { it.isNotBlank() }
-                ?: metadata.displayName ?: fileName.removeSuffix(".jar"),
+            displayName = metadata.displayName ?: version?.let { it.versionName }?.takeIf { it.isNotBlank() }
+                ?: fileName.removeSuffix(".jar"),
             modId = metadata.modId,
             modVersion = metadata.version ?: version?.versionNumber,
             source = if (previous != null && previous.source != source) "multiple" else source,
