@@ -274,7 +274,7 @@ fun LauncherAccessDiagnosticsScreen(
             style = MaterialTheme.typography.headlineSmall
         )
         Text(
-            "Только способы доступа и тесты. Каталог модов, поиск, загрузка и установка пока не реализованы. Тесты записи создают временный файл и пытаются сразу удалить его.",
+            "Здесь остались диагностика способов доступа и тесты. Каталог Modrinth и базовая установка модов доступны на вкладке «Обзор». Тесты записи создают временный файл и пытаются сразу удалить его.",
             style = MaterialTheme.typography.bodyMedium
         )
         if (isBusy) {
@@ -587,7 +587,7 @@ fun LauncherAccessDiagnosticsScreen(
         }
 
         Text(
-            "Никаких запросов к Modrinth/CurseForge, поиска, скачивания модов или установки в этом этапе нет.",
+            "Поиск и установка Modrinth находятся на вкладке «Обзор». CurseForge пока не подключён.",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary
         )
