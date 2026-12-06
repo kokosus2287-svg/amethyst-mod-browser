@@ -7,8 +7,6 @@ import android.os.Parcelable
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
 import com.koss.amethystmodbrowser.presentation.AppRoot
@@ -26,14 +24,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         handleIncomingShare(intent)
         setContent {
-            MaterialTheme {
-                Surface {
-                    AppRoot(
-                        activity = this,
-                        incomingShareMessage = shareStatus.value
-                    )
-                }
-            }
+            AppRoot(
+                activity = this,
+                incomingShareMessage = shareStatus.value
+            )
         }
     }
 
