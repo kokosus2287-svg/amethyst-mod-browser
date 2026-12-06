@@ -456,9 +456,9 @@ fun ModrinthBrowserScreen() {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(versions, key = { it.platformFileId }) { version ->
-                            val compatible = compatibility(
-                                version, gameVersion, loader, gameDirectories, selectedDirectoryIds
-                            )
+                            val compatible = installTarget?.let {
+                                compatibility(version, "", "Любой", gameDirectories, setOf(it.id))
+                            }
                             Card {
                                 Column(
                                     Modifier.fillMaxWidth().padding(12.dp),
@@ -472,8 +472,8 @@ fun ModrinthBrowserScreen() {
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                             Text(
-                                                if (compatible == true) "Совместима"
-                                                else "Несовместима или совместимость не подтверждена",
+                                                if (compatible == true) "Подходит для выбранной сборки"
+                                                else "Не подходит или совместимость не подтверждена",
                                                 style = MaterialTheme.typography.labelSmall
                                             )
                                         }
