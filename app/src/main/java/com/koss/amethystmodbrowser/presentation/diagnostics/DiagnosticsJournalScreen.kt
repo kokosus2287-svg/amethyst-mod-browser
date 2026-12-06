@@ -74,7 +74,7 @@ fun DiagnosticsJournalScreen() {
             Text("Нет записей для выбранного фильтра.")
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(visible, key = { "${it.timestamp}-${it.component}-${it.event}" }) { entry ->
