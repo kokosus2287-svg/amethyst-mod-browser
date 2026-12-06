@@ -105,14 +105,15 @@ fun ModrinthBrowserScreen() {
     var busy by remember { mutableStateOf(false) }
     var detailTab by remember { mutableStateOf("Описание") }
 
-    BackHandler(enabled = selectedProject != null) {
+    BackHandler(enabled = selectedProject != null || showFilters) {
         when {
             selectedVersion != null -> selectedVersion = null
             showInstallPicker -> {
                 showInstallPicker = false
                 pendingInstallVersion = null
             }
-            else -> selectedProject = null
+            selectedProject != null -> selectedProject = null
+            showFilters -> showFilters = false
         }
     }
 
