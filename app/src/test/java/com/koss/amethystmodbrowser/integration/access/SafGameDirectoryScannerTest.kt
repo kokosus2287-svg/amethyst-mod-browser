@@ -39,6 +39,14 @@ class SafGameDirectoryScannerTest {
     }
 
     @Test
+    fun fabricLoaderIsDetectedFromVersionId() {
+        assertEquals(
+            ModLoader.FABRIC,
+            SafGameDirectoryScanner.detectLoader("fabric-loader-0.16.9-1.21.1", null)
+        )
+    }
+
+    @Test
     fun vanillaVersionHasNoModLoader() {
         assertNull(SafGameDirectoryScanner.detectLoader("1.21.1", null))
     }
