@@ -613,7 +613,7 @@ private fun markdownToSafeHtml(source: String, background: String, foreground: S
         .replace(Regex("""(?<!\*)\*([^*]+)\*(?!\*)"""), "<em>$1</em>")
         .replace(Regex("""\x60([^\x60]+)\x60"""), "<code>$1</code>")
 
-    text = text.replace(Regex("""<(script|style|iframe|object|embed|form|input|button|svg|math)\b[^>]*>.*?</\1\s*>""", RegexOption.IGNORE_CASE or RegexOption.DOT_MATCHES_ALL), "")
+    text = text.replace(Regex("""<(script|style|iframe|object|embed|form|input|button|svg|math)\b[^>]*>.*?</\1\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
     text = text.replace(Regex("""<(script|style|iframe|object|embed|form|input|button|svg|math)\b[^>]*/?>""", RegexOption.IGNORE_CASE), "")
     val allowedTags = setOf(
         "p", "div", "span", "center", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
