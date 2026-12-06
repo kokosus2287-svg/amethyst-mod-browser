@@ -18,7 +18,7 @@ object ProjectJournal {
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(Date())
         val safeDetails = details.replace('\n', ' ').replace('\r', ' ')
         val entry = "[$timestamp] $event — $safeDetails"
-        val updated = (old.lineSequence().filter { it.isNotBlank() } + entry)
+        val updated = (old.lineSequence().filter { it.isNotBlank() }.toList() + entry)
             .takeLast(MAX_ENTRIES)
             .joinToString("\n")
         prefs.edit().putString(KEY_ENTRIES, updated).apply()
