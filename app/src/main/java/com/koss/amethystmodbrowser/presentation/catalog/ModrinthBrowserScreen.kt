@@ -57,7 +57,7 @@ fun ModrinthBrowserScreen() {
     val prefs = remember(context) { context.getSharedPreferences(ACCESS_PREFS, Context.MODE_PRIVATE) }
     val modImageLoader = remember(context) {
         ImageLoader.Builder(context)
-            .memoryCache { MemoryCache.Builder().maxSizePercent(0.12).build() }
+            .memoryCache { MemoryCache.Builder(context).maxSizePercent(0.12).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(File(context.cacheDir, "modrinth-image-cache"))
