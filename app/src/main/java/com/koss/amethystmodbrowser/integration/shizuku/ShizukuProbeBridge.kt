@@ -16,6 +16,7 @@ class ShizukuProbeBridge(context: Context) {
         ComponentName(appContext, ShizukuFileProbeService::class.java)
     )
         .daemon(false)
+        .processNameSuffix("file-probe")
         .tag("amethyst-mod-browser-file-probe")
         .version(1)
 
