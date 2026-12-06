@@ -278,7 +278,7 @@ fun ModrinthBrowserScreen() {
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (detailTab == "Описание") {
-                MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." })
+                MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." }, darkTheme = MaterialTheme.colorScheme.background == androidx.compose.ui.graphics.Color(0xFF121212))
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(versions, key = { it.platformFileId }) { version ->
@@ -503,60 +503,113 @@ private fun scanDirectories(
 }
 
 @Composable
-private fun MarkdownDescription(markdown: String) {
-    val html = remember(markdown) { markdownToSafeHtml(markdown) }
+private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
+    val background = if (darkTheme) "#121212" else "#ffffff"
+    val foreground = if (darkTheme) "#f5f5f5" else "#171717"
+    val html = remember(markdown, darkTheme) { markdownToSafeHtml(markdown, background, foreground) }
     AndroidView(
-        modifier = Modifier.fillMaxWidth().height(420.dp),
+        modifier = Modifier.fillMaxWidth().height(560.dp),
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = false
                 settings.domStorageEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
+                settings.loadsImagesAutomatically = true
+                settings.blockNetworkImage = false
                 webViewClient = WebViewClient()
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setBackgroundColor(if (darkTheme) android.graphics.Color.rgb(18, 18, 18) else android.graphics.Color.WHITE)
             }
         },
-        update = { webView -> webView.loadDataWithBaseURL("https://modrinth.com/", html, "text/html", "UTF-8", null) }
+        update = { webView -> webView.loadDataWithBaseURL("https://cdn.modrinth.com/", html, "text/html", "UTF-8", null) }
     )
 }
 
-private fun markdownToSafeHtml(source: String): String {
-    fun escape(value: String) = value
-        .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        .replace("\"", "&quot;").replace("'", "&#39;")
-    var text = escape(source)
-    text = text.replace(Regex("!\\[([^]]*)]\\((https?://[^ )]+)(?:\\s+[^)]*)?\\)")) {
-        "<img alt=\"${it.groupValues[1]}\" src=\"${it.groupValues[2]}\" style=\"max-width:100%;height:auto;border-radius:8px\"/>"
-    }
-    text = text.replace(Regex("\\[([^]]+)]\\((https?://[^ )]+)\\)")) {
-        "<a href=\"${it.groupValues[2]}\">${it.groupValues[1]}</a>"
-    }
-    text = text.replace(Regex("(?m)^###### (.+)$"), "<h6>$1</h6>")
-        .replace(Regex("(?m)^##### (.+)$"), "<h5>$1</h5>")
-        .replace(Regex("(?m)^#### (.+)$"), "<h4>$1</h4>")
-        .replace(Regex("(?m)^### (.+)$"), "<h3>$1</h3>")
-        .replace(Regex("(?m)^## (.+)$"), "<h2>$1</h2>")
-        .replace(Regex("(?m)^# (.+)$"), "<h1>$1</h1>")
-        .replace(Regex("\\*\\*(.+?)\\*\\*"), "<strong>$1</strong>")
-        .replace(Regex("(?<!\\*)\\*([^*]+)\\*(?!\\*)"), "<em>$1</em>")
-        .replace(Regex("`([^`]+)`"), "<code>$1</code>")
-    val paragraphs = text.split(Regex("\\n\\s*\\n")).joinToString("") { block ->
-        val trimmed = block.trim()
-        when {
-            trimmed.startsWith("<h") || trimmed.startsWith("<img") -> trimmed
-            trimmed.startsWith("- ") || trimmed.startsWith("* ") ->
-                "<ul>" + trimmed.lines().joinToString("") { line -> "<li>${line.removePrefix("- ").removePrefix("* ")}</li>" } + "</ul>"
-            trimmed.isBlank() -> ""
-            else -> "<p>${trimmed.replace("\\n", "<br/>")}</p>"
+private fun markdownToSafeHtml(source: String, background: String, foreground: String): String {
+    var text = source
+        .replace(Regex("""<!--.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL)), "")
+        .replace(Regex("""src\s*=\s*["']\[(https?://[^]\s]+)]\((https?://[^)\s]+)\)["']""")) { match ->
+            "src=\"" + match.groupValues[2] + "\""
         }
+        .replace(Regex("""\\</img>"""), "</img>")
+        .replace(Regex("""<img([^>]*)>\s*</img>""", RegexOption.IGNORE_CASE), "<img$1/>")
+
+    text = text.replace(Regex("""!\[([^]]*)]\((https?://[^ )]+)(?:\s+[^)]*)?\)""")) {
+        "<img alt=\"" + it.groupValues[1] + "\" src=\"" + it.groupValues[2] + "\"/>"
     }
+    text = text.replace(Regex("""\[([^]]+)]\((https?://[^ )]+)\)""")) {
+        "<a href=\"" + it.groupValues[2] + "\">" + it.groupValues[1] + "</a>"
+    }
+    text = text.replace(Regex("""(?m)^###### (.+)$"""), "<h6>$1</h6>")
+        .replace(Regex("""(?m)^##### (.+)$"""), "<h5>$1</h5>")
+        .replace(Regex("""(?m)^#### (.+)$"""), "<h4>$1</h4>")
+        .replace(Regex("""(?m)^### (.+)$"""), "<h3>$1</h3>")
+        .replace(Regex("""(?m)^## (.+)$"""), "<h2>$1</h2>")
+        .replace(Regex("""(?m)^# (.+)$"""), "<h1>$1</h1>")
+        .replace(Regex("""\*\*(.+?)\*\*"""), "<strong>$1</strong>")
+        .replace(Regex("""(?<!\*)\*([^*]+)\*(?!\*)"""), "<em>$1</em>")
+        .replace(Regex("""\x60([^\x60]+)\x60"""), "<code>$1</code>")
+
+    text = text.replace(Regex("""<(script|style|iframe|object|embed|form|input|button|svg|math)\b[^>]*>.*?</\1\s*>""", RegexOption.IGNORE_CASE or RegexOption.DOT_MATCHES_ALL), "")
+    text = text.replace(Regex("""<(script|style|iframe|object|embed|form|input|button|svg|math)\b[^>]*/?>""", RegexOption.IGNORE_CASE), "")
+    val allowedTags = setOf(
+        "p", "div", "span", "center", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6",
+        "strong", "b", "em", "i", "u", "s", "ul", "ol", "li", "blockquote", "pre", "code",
+        "a", "img", "table", "thead", "tbody", "tr", "th", "td"
+    )
+    val tagPattern = Regex("""<(/?)([A-Za-z][A-Za-z0-9]*)([^>]*)>""")
+    val attrPattern = Regex("""([A-Za-z_:][-A-Za-z0-9_:]*)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))""")
+    text = tagPattern.replace(text) { tagMatch ->
+        val closing = tagMatch.groupValues[1] == "/"
+        val name = tagMatch.groupValues[2].lowercase()
+        if (name !in allowedTags) return@replace ""
+        if (closing) return@replace if (name in setOf("br", "hr", "img")) "" else "</" + name + ">"
+        val attrs = attrPattern.findAll(tagMatch.groupValues[3]).mapNotNull { attr ->
+            val key = attr.groupValues[1].lowercase()
+            val value = attr.groupValues[3].ifBlank { attr.groupValues[4] }.ifBlank { attr.groupValues[5] }
+            if (key !in setOf("src", "href", "alt", "title", "width", "height", "align", "style")) return@mapNotNull null
+            if ((key == "src" || key == "href") &&
+                !value.startsWith("https://", true) && !value.startsWith("http://", true)
+            ) return@mapNotNull null
+            if (key == "style") {
+                val safeStyle = value.split(";").mapNotNull { declaration ->
+                    val pair = declaration.split(":", limit = 2)
+                    if (pair.size != 2) null else {
+                        val property = pair[0].trim().lowercase()
+                        val cssValue = pair[1].trim()
+                        if (property in setOf("max-width", "width", "height", "text-align", "border-radius") &&
+                            !cssValue.contains("url", true) && !cssValue.contains("expression", true)
+                        ) property + ":" + cssValue else null
+                    }
+                }.joinToString(";")
+                if (safeStyle.isBlank()) null else "style=\"" + safeStyle + "\""
+            } else key + "=\"" + value.replace("&", "&amp;").replace("\"", "&quot;") + "\""
+        }.joinToString(" ")
+        val suffix = if (attrs.isBlank()) "" else " " + attrs
+        if (name in setOf("br", "hr", "img")) "<" + name + suffix + "/>" else "<" + name + suffix + ">"
+    }
+
+    text = text.replace(Regex("""(?m)^\s*[-*]\s+(.+)$"""), "<li>$1</li>")
+    text = text.replace(Regex("""(?m)(<li>.*?</li>\s*)+"""), "<ul>$0</ul>")
+    text = text.replace(Regex("""\n{2,}"""), "</p><p>").replace("\n", "<br/>")
+
+    val linkColor = if (darkThemeColor(background)) "#8ab4f8" else "#075db5"
     return """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"/>
         <style>
-        body{font-family:sans-serif;color:#e8e8e8;background:transparent;line-height:1.55;padding:4px}
-        a{color:#8ab4f8} img{max-width:100%;height:auto} pre,code{white-space:pre-wrap;background:#252525;padding:3px;border-radius:4px}
-        blockquote{border-left:3px solid #777;padding-left:12px;color:#bbb}
-        </style></head><body>$paragraphs</body></html>
+        html,body{background:__BACKGROUND__ !important;color:__FOREGROUND__ !important}
+        body{font-family:sans-serif;line-height:1.6;padding:8px;margin:0;overflow-wrap:anywhere}
+        p{margin:0 0 12px} a{color:__LINK__}
+        img{display:block;max-width:100%;height:auto;object-fit:contain;margin:12px auto;border-radius:8px}
+        table{max-width:100%;border-collapse:collapse;display:block;overflow-x:auto}
+        th,td{border:1px solid #888;padding:5px} pre,code{white-space:pre-wrap;overflow-wrap:anywhere}
+        blockquote{border-left:3px solid #888;padding-left:12px;margin-left:0;opacity:.9}
+        </style></head><body>__BODY__</body></html>
     """.trimIndent()
+        .replace("__BACKGROUND__", background)
+        .replace("__FOREGROUND__", foreground)
+        .replace("__LINK__", linkColor)
+        .replace("__BODY__", text)
 }
+
+private fun darkThemeColor(background: String) = background != "#ffffff"
