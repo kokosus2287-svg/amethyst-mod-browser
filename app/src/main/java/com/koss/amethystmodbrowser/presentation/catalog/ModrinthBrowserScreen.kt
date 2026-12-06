@@ -427,7 +427,10 @@ fun ModrinthBrowserScreen() {
                         busy = true
                         scope.launch {
                             storedProjectVersions = withContext(Dispatchers.IO) {
-                                versionStore.installedVersions(project.platform, project.platformProjectId)
+                                versionStore.indexInstalledVersions(
+                                    versions,
+                                    gameDirectories.map { it.directory to it.name }
+                                )
                             }
                             busy = false
                             showInstalledVersionPicker = true
