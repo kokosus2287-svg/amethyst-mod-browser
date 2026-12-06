@@ -35,7 +35,7 @@ class ModDownloadInstaller(private val context: Context) {
         try {
             val code = connection.responseCode
             check(code in 200..299) { "Ошибка загрузки: HTTP $code" }
-            connection.inputStream.use { input -> temp.outputStream().use(input::copyTo) }
+            connection.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
         } finally {
             connection.disconnect()
         }
@@ -59,8 +59,9 @@ class ModDownloadInstaller(private val context: Context) {
             ?: error("Не удалось создать папку mods")
         val fileName = version.fileName.ifBlank { "mod-${version.platformFileId}.jar" }
             .replace("/", "_").replace("\\", "_")
-        val existing = mods.findFile(fileName)
-        if (existing != null) existing.delete()
+        check(mods.findFile(fileName) == null) {
+            "Файл $fileName уже существует в выбранной сборке. Существующий мод не перезаписан."
+        }
         val destination = mods.createFile("application/java-archive", fileName)
             ?: error("Не удалось создать файл в папке mods")
         try {
