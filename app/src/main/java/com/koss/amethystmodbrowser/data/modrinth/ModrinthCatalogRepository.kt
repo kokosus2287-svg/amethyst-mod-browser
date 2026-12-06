@@ -31,7 +31,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                 query.license?.takeIf { it.isNotBlank() }?.let { facets += listOf("license:$it") }
                 append(URLEncoder.encode(
                     org.json.JSONArray().apply {
-                        facets.forEach { facet -> put(org.json.JSONArray().put(facet.first())) }
+                        facets.forEach { facet -> put(org.json.JSONArray().apply { facet.forEach { put(it) } }) }
                     }.toString(), "UTF-8"
                 ))
                 append("&index=${query.sortOrder}&limit=${query.limit.coerceIn(1, 100)}&offset=${query.offset.coerceAtLeast(0)}")
