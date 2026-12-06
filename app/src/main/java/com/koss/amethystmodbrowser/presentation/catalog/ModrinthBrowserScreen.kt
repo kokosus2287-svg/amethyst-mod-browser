@@ -101,7 +101,7 @@ fun ModrinthBrowserScreen() {
     var selectedVersion by remember { mutableStateOf<ModVersion?>(null) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorite_projects", emptySet())?.toSet().orEmpty()) }
     var showFilters by remember { mutableStateOf(false) }
-    var installTargetId by remember { mutableStateOf<String?>(null) }
+    var installTargetId by remember { mutableStateOf(GameProfilesSession.installTargetId) }
     var installTargetMenuExpanded by remember { mutableStateOf(false) }
     var showInstalledVersionPicker by remember { mutableStateOf(false) }
     var storedProjectVersions by remember { mutableStateOf<List<StoredModArtifact>>(emptyList()) }
@@ -126,6 +126,9 @@ fun ModrinthBrowserScreen() {
         if (installTargetId == null || gameDirectories.none { it.id == installTargetId }) {
             installTargetId = gameDirectories.firstOrNull()?.id
         }
+    }
+    LaunchedEffect(installTargetId) {
+        GameProfilesSession.installTargetId = installTargetId
     }
 
     val installTarget = gameDirectories.firstOrNull { it.id == installTargetId }
