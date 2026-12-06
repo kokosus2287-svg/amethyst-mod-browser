@@ -54,7 +54,20 @@ fun ModrinthBrowserScreen() {
     var gameVersion by remember { mutableStateOf("") }
     var loader by remember { mutableStateOf("Любой") }
     var gameVersionOptions by remember { mutableStateOf(listOf("Любая")) }
+    var categoryOptions by remember { mutableStateOf(emptyList<String>()) }
+    var licenseOptions by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    var selectedCategories by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var clientSide by remember { mutableStateOf("Любой") }
+    var serverSide by remember { mutableStateOf("Любой") }
+    var openSourceOnly by remember { mutableStateOf(false) }
+    var selectedLicense by remember { mutableStateOf("") }
+    var sortOrder by remember { mutableStateOf("relevance") }
     var gameVersionMenu by remember { mutableStateOf(false) }
+    var loaderExpanded by remember { mutableStateOf(false) }
+    var clientExpanded by remember { mutableStateOf(false) }
+    var serverExpanded by remember { mutableStateOf(false) }
+    var licenseExpanded by remember { mutableStateOf(false) }
+    var sortExpanded by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<ModProject>>(emptyList()) }
     var selectedProject by remember { mutableStateOf<ModProject?>(null) }
     var projectBody by remember { mutableStateOf("") }
@@ -75,8 +88,16 @@ fun ModrinthBrowserScreen() {
             val result = catalog.search(
                 ModSearchQuery(
                     text = if (popular) "" else searchText,
-                    gameVersion = gameVersion.trim().ifBlank { null },
-                    loader = loaderToApi(loader),
+                    gameVersion = if (selectedDirectoryIds.isEmpty()) gameVersion.trim().ifBlank { null } else null,
+                    loader = if (selectedDirectoryIds.isEmpty()) loaderToApi(loader) else null,
+                    requiredGameVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.toSet().takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
+                    requiredLoaders = selectedDirectories.mapNotNull { it.loader?.name?.lowercase() }.toSet().takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
+                    categories = selectedCategories,
+                    clientSide = clientSide.toModrinthSide(),
+                    serverSide = serverSide.toModrinthSide(),
+                    openSource = if (openSourceOnly) true else null,
+                    license = selectedLicense.ifBlank { null },
+                    sortOrder = sortOrder,
                     limit = 30
                 )
             )
@@ -108,13 +129,13 @@ fun ModrinthBrowserScreen() {
         }
     }
 
-    LaunchedEffect(Unit) { catalog.getGameVersions().onSuccess { gameVersionOptions = listOf("Любая") + it } }
+    LaunchedEffect(Unit) {
+        catalog.getGameVersions().onSuccess { gameVersionOptions = listOf("Любая") + it }
+        catalog.getCategories().onSuccess { categoryOptions = it }
+        catalog.getLicenses().onSuccess { licenseOptions = it }
+    }
 
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
-    val derivedVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.distinct()
-    val derivedLoaders = selectedDirectories.mapNotNull { it.loader }.distinct()
-    val versionFieldValue = if (selectedDirectoryIds.isEmpty()) gameVersion else derivedVersions.singleOrNull() ?: if (derivedVersions.isEmpty()) "Не определена" else "Несколько версий"
-    val loaderFieldValue = if (selectedDirectoryIds.isEmpty()) loader else derivedLoaders.singleOrNull()?.name?.lowercase()?.replaceFirstChar { it.uppercase() } ?: if (derivedLoaders.isEmpty()) "Не определён" else "Несколько загрузчиков"
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedProject == null) {
@@ -125,32 +146,7 @@ fun ModrinthBrowserScreen() {
                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Название мода") }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton(
-                        enabled = selectedDirectoryIds.isEmpty(),
-                        onClick = { gameVersionMenu = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Minecraft: $versionFieldValue") }
-                    DropdownMenu(expanded = gameVersionMenu, onDismissRequest = { gameVersionMenu = false }) {
-                        gameVersionOptions.take(60).forEach { option ->
-                            DropdownMenuItem(text = { Text(option) }, onClick = {
-                                gameVersion = if (option == "Любая") "" else option
-                                gameVersionMenu = false
-                            })
-                        }
-                    }
-                }
-                var loaderExpanded by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(enabled = selectedDirectoryIds.isEmpty(), onClick = { loaderExpanded = true }) { Text(loaderFieldValue) }
-                    DropdownMenu(expanded = loaderExpanded, onDismissRequest = { loaderExpanded = false }) {
-                        loaderOptions.forEach { option ->
-                            DropdownMenuItem(text = { Text(option) }, onClick = { loader = option; loaderExpanded = false })
-                        }
-                    }
-                }
-            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = !busy, onClick = { runSearch() }) { Text("Найти") }
                 OutlinedButton(enabled = !busy, onClick = { runSearch(popular = true) }) { Text("Популярные") }
@@ -251,26 +247,161 @@ fun ModrinthBrowserScreen() {
     if (showFilters) {
         AlertDialog(
             onDismissRequest = { showFilters = false },
-            title = { Text("Фильтры") },
+            title = { Text("Фильтры Modrinth") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text("Совместимость со сборками", style = MaterialTheme.typography.titleSmall)
-                    gameDirectories.forEach { directory ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = directory.id in selectedDirectoryIds, onCheckedChange = { checked ->
-                                GameProfilesSession.selectedIds = if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
-                                if (selectedDirectoryIds.isNotEmpty()) { gameVersion = ""; loader = "Любой" }
-                            })
-                            Text(directory.name)
+                    if (gameDirectories.isEmpty()) {
+                        Text("Сборки не обнаружены. Остальные фильтры доступны независимо от этого.")
+                    } else {
+                        gameDirectories.forEach { directory ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = directory.id in selectedDirectoryIds,
+                                    onCheckedChange = { checked ->
+                                        GameProfilesSession.selectedIds =
+                                            if (checked) selectedDirectoryIds + directory.id else selectedDirectoryIds - directory.id
+                                        if (GameProfilesSession.selectedIds.isNotEmpty()) {
+                                            gameVersion = ""
+                                            loader = "Любой"
+                                        }
+                                    }
+                                )
+                                Column {
+                                    Text(directory.name)
+                                    Text(
+                                        "${directory.minecraftVersion ?: "Minecraft неизвестна"} • ${directory.loader?.name?.lowercase() ?: "загрузчик неизвестен"}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
                         }
                     }
-                    Text("Версия Minecraft и загрузчик доступны вручную, если сборки не выбраны.", style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider()
+                    Text("Версия Minecraft", style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(
+                            enabled = selectedDirectoryIds.isEmpty(),
+                            onClick = { gameVersionMenu = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (selectedDirectoryIds.isNotEmpty()) "Определяется сборками" else gameVersion.ifBlank { "Любая версия" }) }
+                        DropdownMenu(expanded = gameVersionMenu, onDismissRequest = { gameVersionMenu = false }) {
+                            gameVersionOptions.take(100).forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = {
+                                    gameVersion = if (option == "Любая") "" else option
+                                    gameVersionMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Text("Загрузчик", style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(
+                            enabled = selectedDirectoryIds.isEmpty(),
+                            onClick = { loaderExpanded = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (selectedDirectoryIds.isNotEmpty()) "Определяется сборками" else loader) }
+                        DropdownMenu(expanded = loaderExpanded, onDismissRequest = { loaderExpanded = false }) {
+                            loaderOptions.forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { loader = option; loaderExpanded = false })
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Категории", style = MaterialTheme.typography.titleSmall)
+                    if (categoryOptions.isEmpty()) Text("Категории загружаются или недоступны.")
+                    categoryOptions.forEach { category ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = category in selectedCategories,
+                                onCheckedChange = { checked ->
+                                    selectedCategories = if (checked) selectedCategories + category else selectedCategories - category
+                                }
+                            )
+                            Text(category)
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Сторона клиента", style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(onClick = { clientExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(clientSide) }
+                        DropdownMenu(expanded = clientExpanded, onDismissRequest = { clientExpanded = false }) {
+                            listOf("Любой", "Обязателен", "Опционально", "Не поддерживается").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { clientSide = option; clientExpanded = false })
+                            }
+                        }
+                    }
+                    Text("Сторона сервера", style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(onClick = { serverExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(serverSide) }
+                        DropdownMenu(expanded = serverExpanded, onDismissRequest = { serverExpanded = false }) {
+                            listOf("Любой", "Обязателен", "Опционально", "Не поддерживается").forEach { option ->
+                                DropdownMenuItem(text = { Text(option) }, onClick = { serverSide = option; serverExpanded = false })
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = openSourceOnly, onCheckedChange = { openSourceOnly = it })
+                        Text("Только проекты с открытым исходным кодом")
+                    }
+                    Text("Лицензия", style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(onClick = { licenseExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(licenseOptions.firstOrNull { it.first == selectedLicense }?.second ?: "Любая лицензия")
+                        }
+                        DropdownMenu(expanded = licenseExpanded, onDismissRequest = { licenseExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Любая лицензия") }, onClick = { selectedLicense = ""; licenseExpanded = false })
+                            licenseOptions.forEach { option ->
+                                DropdownMenuItem(text = { Text(option.second) }, onClick = { selectedLicense = option.first; licenseExpanded = false })
+                            }
+                        }
+                    }
+                    Text("Сортировка", style = MaterialTheme.typography.titleSmall)
+                    Box {
+                        OutlinedButton(onClick = { sortExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                when (sortOrder) {
+                                    "downloads" -> "По загрузкам"
+                                    "follows" -> "По подписчикам"
+                                    "newest" -> "Сначала новые"
+                                    "updated" -> "Недавно обновлённые"
+                                    else -> "По релевантности"
+                                }
+                            )
+                        }
+                        DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
+                            listOf(
+                                "relevance" to "По релевантности",
+                                "downloads" to "По загрузкам",
+                                "follows" to "По подписчикам",
+                                "newest" to "Сначала новые",
+                                "updated" to "Недавно обновлённые"
+                            ).forEach { option ->
+                                DropdownMenuItem(text = { Text(option.second) }, onClick = { sortOrder = option.first; sortExpanded = false })
+                            }
+                        }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { showFilters = false }) { Text("Готово") } }
+            confirmButton = { TextButton(onClick = { showFilters = false }) { Text("Готово") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    selectedCategories = emptySet()
+                    clientSide = "Любой"
+                    serverSide = "Любой"
+                    openSourceOnly = false
+                    selectedLicense = ""
+                    sortOrder = "relevance"
+                    gameVersion = ""
+                    loader = "Любой"
+                    GameProfilesSession.selectedIds = emptySet()
+                }) { Text("Сбросить") }
+            }
         )
     }
-
 
     if (showInstallPicker) {
         val candidate = pendingInstallVersion
@@ -353,6 +484,13 @@ fun ModrinthBrowserScreen() {
             dismissButton = { TextButton(onClick = { selectedVersion = null }) { Text("Закрыть") } }
         )
     }
+}
+
+private fun String.toModrinthSide(): String? = when (this) {
+    "Обязателен" -> "required"
+    "Опционально" -> "optional"
+    "Не поддерживается" -> "unsupported"
+    else -> null
 }
 
 private fun loaderToApi(value: String): String? = when (value.lowercase()) {
