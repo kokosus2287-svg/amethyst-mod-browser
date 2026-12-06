@@ -197,6 +197,10 @@ class CurseForgeCatalogRepository(
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 25_000
+            // CurseForge API terms prohibit caching API responses.
+            useCaches = false
+            setRequestProperty("Cache-Control", "no-cache, no-store")
+            setRequestProperty("Pragma", "no-cache")
             setRequestProperty("User-Agent", "AmethystModBrowser/0.6.0 (Android)")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("x-api-key", apiKey())
