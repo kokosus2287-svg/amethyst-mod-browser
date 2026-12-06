@@ -33,6 +33,7 @@ interface ModCatalogRepository {
     suspend fun getVersions(project: ModProject): Result<List<ModVersion>>
     suspend fun getGameVersions(): Result<List<String>>
     suspend fun getCategories(): Result<List<String>>
+    suspend fun getLoaders(): Result<List<String>>
     suspend fun getLicenses(): Result<List<Pair<String, String>>>
     suspend fun getProjectDescription(project: ModProject): Result<String>
 }
