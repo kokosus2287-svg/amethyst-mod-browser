@@ -22,7 +22,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.documentfile.provider.DocumentFile
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import coil.compose.AsyncImage
+import java.io.File
 import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import com.koss.amethystmodbrowser.data.modrinth.ModrinthCatalogRepository
 import com.koss.amethystmodbrowser.domain.model.ModLoader
@@ -39,6 +43,7 @@ import kotlinx.coroutines.withContext
 
 private const val ACCESS_PREFS = "launcher_access_diagnostics"
 private const val TREE_URI_KEY = "last_tree_uri"
+private const val SEARCH_PAGE_SIZE = 30
 
 @Composable
 fun ModrinthBrowserScreen() {
@@ -47,6 +52,17 @@ fun ModrinthBrowserScreen() {
     val catalog = remember { ModrinthCatalogRepository() }
     val installer = remember(context) { ModDownloadInstaller(context) }
     val prefs = remember(context) { context.getSharedPreferences(ACCESS_PREFS, Context.MODE_PRIVATE) }
+    val modImageLoader = remember(context) {
+        ImageLoader.Builder(context)
+            .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.12).build() }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(File(context.cacheDir, "modrinth-image-cache"))
+                    .maxSizeBytes(24L * 1024L * 1024L)
+                    .build()
+            }
+            .build()
+    }
 
     val gameDirectories = GameProfilesSession.directories
     val selectedDirectoryIds = GameProfilesSession.selectedIds
@@ -70,6 +86,10 @@ fun ModrinthBrowserScreen() {
     var licenseExpanded by remember { mutableStateOf(false) }
     var sortExpanded by remember { mutableStateOf(false) }
     var projects by remember { mutableStateOf<List<ModProject>>(emptyList()) }
+    var nextOffset by remember { mutableIntStateOf(0) }
+    var hasMore by remember { mutableStateOf(false) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var popularSearch by remember { mutableStateOf(false) }
     var selectedProject by remember { mutableStateOf<ModProject?>(null) }
     var projectBody by remember { mutableStateOf("") }
     var versions by remember { mutableStateOf<List<ModVersion>>(emptyList()) }
@@ -86,32 +106,61 @@ fun ModrinthBrowserScreen() {
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
     val scrollState = rememberScrollState()
 
+    fun buildSearchQuery(popular: Boolean, offset: Int) = ModSearchQuery(
+        text = if (popular) "" else searchText,
+        gameVersion = if (selectedDirectoryIds.isEmpty()) gameVersion.trim().ifBlank { null } else null,
+        loader = if (selectedDirectoryIds.isEmpty()) loaderToApi(loader) else null,
+        requiredGameVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.toSet()
+            .takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
+        requiredLoaders = selectedDirectories.mapNotNull { it.loader?.name?.lowercase() }.toSet()
+            .takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
+        categories = selectedCategories,
+        clientSide = clientSide.toModrinthSide(),
+        serverSide = serverSide.toModrinthSide(),
+        openSource = if (openSourceOnly) true else null,
+        license = selectedLicense.ifBlank { null },
+        sortOrder = sortOrder,
+        limit = SEARCH_PAGE_SIZE,
+        offset = offset
+    )
+
     fun runSearch(popular: Boolean = false) {
+        popularSearch = popular
         busy = true
+        loadingMore = false
+        hasMore = false
+        nextOffset = 0
         scope.launch {
-            val result = catalog.search(
-                ModSearchQuery(
-                    text = if (popular) "" else searchText,
-                    gameVersion = if (selectedDirectoryIds.isEmpty()) gameVersion.trim().ifBlank { null } else null,
-                    loader = if (selectedDirectoryIds.isEmpty()) loaderToApi(loader) else null,
-                    requiredGameVersions = selectedDirectories.mapNotNull { it.minecraftVersion }.toSet().takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
-                    requiredLoaders = selectedDirectories.mapNotNull { it.loader?.name?.lowercase() }.toSet().takeIf { selectedDirectoryIds.isNotEmpty() }.orEmpty(),
-                    categories = selectedCategories,
-                    clientSide = clientSide.toModrinthSide(),
-                    serverSide = serverSide.toModrinthSide(),
-                    openSource = if (openSourceOnly) true else null,
-                    license = selectedLicense.ifBlank { null },
-                    sortOrder = sortOrder,
-                    limit = 30
-                )
-            )
+            val result = catalog.search(buildSearchQuery(popular, 0))
             projects = result.getOrElse {
                 status = "Ошибка Modrinth: ${it.message}"
                 emptyList()
             }
-            status = if (result.isSuccess) "Найдено модов: ${projects.size}" else status
-            ProjectJournal.append(context, "Поиск Modrinth", "Запрос='${searchText.ifBlank { "популярные моды" }}'; результатов=${projects.size}")
+            nextOffset = projects.size
+            hasMore = result.isSuccess && projects.size == SEARCH_PAGE_SIZE
+            status = if (result.isSuccess) "Показано модов: ${projects.size}. Прокрути вниз для продолжения." else status
+            ProjectJournal.append(context, "Поиск Modrinth", "Запрос='${searchText.ifBlank { "популярные моды" }}'; первая страница=${projects.size}")
             busy = false
+        }
+    }
+
+    fun loadNextPage() {
+        if (busy || loadingMore || !hasMore || selectedProject != null) return
+        loadingMore = true
+        scope.launch {
+            val offset = nextOffset
+            val result = catalog.search(buildSearchQuery(popularSearch, offset))
+            if (result.isSuccess) {
+                val page = result.getOrDefault(emptyList())
+                projects = (projects + page).distinctBy { it.platformProjectId }
+                nextOffset = offset + page.size
+                hasMore = page.size == SEARCH_PAGE_SIZE
+                status = "Показано модов: ${projects.size}"
+            } else {
+                hasMore = false
+                status = "Не удалось загрузить следующую страницу: ${result.exceptionOrNull()?.message}"
+            }
+            loadingMore = false
         }
     }
 
@@ -130,6 +179,15 @@ fun ModrinthBrowserScreen() {
                 .sortedByDescending { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true }
             status = if (versionResult.isSuccess) "Версий найдено: ${versions.size}" else "Ошибка загрузки версий: ${versionResult.exceptionOrNull()?.message}"
             busy = false
+        }
+    }
+
+    LaunchedEffect(scrollState.value, scrollState.maxValue, projects.size, hasMore, loadingMore, selectedProject, busy) {
+        val remaining = scrollState.maxValue - scrollState.value
+        if (selectedProject == null && projects.isNotEmpty() && hasMore &&
+            !busy && !loadingMore && remaining < 450
+        ) {
+            loadNextPage()
         }
     }
 
@@ -164,7 +222,7 @@ fun ModrinthBrowserScreen() {
                 projects.forEach { project ->
                     Card(onClick = { openProject(project) }) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(52.dp))
+                            if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(52.dp), imageLoader = modImageLoader)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(project.title, style = MaterialTheme.typography.titleMedium)
@@ -173,6 +231,12 @@ fun ModrinthBrowserScreen() {
                             }
                         }
                     }
+                }
+                if (loadingMore) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Загружаю следующую страницу…", style = MaterialTheme.typography.labelSmall)
+                } else if (hasMore && projects.isNotEmpty()) {
+                    Text("Прокрути вниз — загрузятся следующие моды", style = MaterialTheme.typography.labelSmall)
                 }
             }
         } else {
@@ -186,7 +250,7 @@ fun ModrinthBrowserScreen() {
                 }) { Text(if (project.platformProjectId in favorites) "★ В избранном" else "☆ Избранное") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(76.dp))
+                if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(76.dp), imageLoader = modImageLoader)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(project.title, style = MaterialTheme.typography.headlineSmall)
@@ -578,10 +642,20 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
                 settings.loadsImagesAutomatically = true
                 settings.blockNetworkImage = false
                 webViewClient = WebViewClient()
+                isVerticalScrollBarEnabled = true
+                isNestedScrollingEnabled = true
                 setBackgroundColor(if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
             }
         },
-        update = { webView -> webView.loadDataWithBaseURL("https://cdn.modrinth.com/", html, "text/html", "UTF-8", null) }
+        update = { webView ->
+            // Compose may recompose while the user scrolls. Reloading identical HTML
+            // resets the WebView's internal scroll position, so only load changed content.
+            val contentKey = html.hashCode()
+            if (webView.tag != contentKey) {
+                webView.tag = contentKey
+                webView.loadDataWithBaseURL("https://cdn.modrinth.com/", html, "text/html", "UTF-8", null)
+            }
+        }
     )
 }
 
