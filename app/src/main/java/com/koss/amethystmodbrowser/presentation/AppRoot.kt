@@ -53,7 +53,12 @@ fun AppRoot(
     var showAmethystIntegration by remember { mutableStateOf(false) }
 
     val scheme = if (darkTheme) {
-        darkColorScheme()
+        darkColorScheme(
+            background = Color.Black,
+            surface = Color.Black,
+            onBackground = Color.White,
+            onSurface = Color.White
+        )
     } else {
         lightColorScheme(
             background = Color.White,
