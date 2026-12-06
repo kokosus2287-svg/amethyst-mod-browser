@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.koss.amethystmodbrowser.presentation.catalog.ModrinthBrowserScreen
 import com.koss.amethystmodbrowser.presentation.diagnostics.LauncherAccessDiagnosticsScreen
 
 private enum class MainDestination(val label: String) {
@@ -34,7 +35,7 @@ fun AppRoot(
     activity: ComponentActivity,
     incomingShareMessage: String?
 ) {
-    var destination by remember { mutableStateOf(MainDestination.ACCESS) }
+    var destination by remember { mutableStateOf(MainDestination.DISCOVER) }
 
     Scaffold(
         bottomBar = {
@@ -50,32 +51,28 @@ fun AppRoot(
             }
         }
     ) { contentPadding ->
-        if (destination == MainDestination.ACCESS) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding)
+        when (destination) {
+            MainDestination.DISCOVER -> Box(
+                modifier = Modifier.fillMaxSize().padding(contentPadding)
+            ) {
+                ModrinthBrowserScreen()
+            }
+            MainDestination.ACCESS -> Box(
+                modifier = Modifier.fillMaxSize().padding(contentPadding)
             ) {
                 LauncherAccessDiagnosticsScreen(
                     activity = activity,
                     incomingShareMessage = incomingShareMessage
                 )
             }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding)
-                    .padding(24.dp),
+            else -> Column(
+                modifier = Modifier.fillMaxSize().padding(contentPadding).padding(24.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                Text(destination.label, style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    text = destination.label,
-                    style = MaterialTheme.typography.headlineMedium
-                )
-                Text(
-                    text = "Этот этап посвящён проверке способов доступа к Amethyst. Каталог будет добавлен отдельно.",
+                    "Этот раздел будет подключён на следующем этапе.",
                     modifier = Modifier.padding(top = 12.dp),
                     style = MaterialTheme.typography.bodyMedium
                 )
