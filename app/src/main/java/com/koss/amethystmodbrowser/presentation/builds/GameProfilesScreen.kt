@@ -57,9 +57,15 @@ fun GameProfilesScreen() {
             val result = withContext(Dispatchers.IO) {
                 runCatching { SafGameDirectoryScanner.scan(context, uri) }
             }
+            val previouslySelected = GameProfilesSession.selectedIds
             GameProfilesSession.directories = result.getOrElse { emptyList() }
             val validIds = GameProfilesSession.directories.map { it.id }.toSet()
-            GameProfilesSession.selectedIds = GameProfilesSession.selectedIds.intersect(validIds)
+            // Migrate old URI-only selections to the new profile-specific IDs.
+            GameProfilesSession.selectedIds = GameProfilesSession.directories
+                .filter { it.id in previouslySelected || it.directory.uri.toString() in previouslySelected }
+                .map { it.id }
+                .filter { it in validIds }
+                .toSet()
             prefs.edit().putStringSet(SELECTED_IDS_KEY, GameProfilesSession.selectedIds).apply()
             GameProfilesSession.scanMessage = result.fold(
                 onSuccess = { "Сканирование завершено. Найдено сборок: ${it.size}." },
