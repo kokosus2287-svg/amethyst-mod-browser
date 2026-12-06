@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.koss.amethystmodbrowser.presentation.builds.GameProfilesScreen
 import com.koss.amethystmodbrowser.presentation.catalog.ModrinthBrowserScreen
+import com.koss.amethystmodbrowser.presentation.diagnostics.DiagnosticsJournalScreen
 import com.koss.amethystmodbrowser.presentation.diagnostics.LauncherAccessDiagnosticsScreen
 
 private enum class MainDestination(val label: String) {
@@ -39,48 +40,36 @@ private enum class MainDestination(val label: String) {
 }
 
 @Composable
-fun AppRoot(
-    activity: ComponentActivity,
-    incomingShareMessage: String?
-) {
+fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
     val prefs = remember(activity) {
         activity.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
     }
-    var darkTheme by remember {
-        mutableStateOf(prefs.getBoolean("dark_theme", false))
-    }
+    var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
     var destination by remember { mutableStateOf(MainDestination.DISCOVER) }
-    var showAmethystIntegration by remember { mutableStateOf(false) }
+    var settingsPage by remember { mutableStateOf("root") }
 
     val scheme = if (darkTheme) {
         darkColorScheme(
-            background = Color.Black,
-            surface = Color.Black,
-            onBackground = Color.White,
-            onSurface = Color.White
+            background = Color.Black, surface = Color.Black,
+            onBackground = Color.White, onSurface = Color.White
         )
     } else {
         lightColorScheme(
-            background = Color.White,
-            surface = Color.White,
-            onBackground = Color.Black,
-            onSurface = Color.Black
+            background = Color.White, surface = Color.White,
+            onBackground = Color.Black, onSurface = Color.Black
         )
     }
 
     MaterialTheme(colorScheme = scheme) {
-        Surface(modifier = Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize()) {
             Scaffold(
                 bottomBar = {
                     NavigationBar {
                         MainDestination.entries.forEach { item ->
                             NavigationBarItem(
                                 selected = destination == item,
-                                onClick = {
-                                    destination = item
-                                    showAmethystIntegration = false
-                                },
-                                icon = { },
+                                onClick = { destination = item; settingsPage = "root" },
+                                icon = {},
                                 label = { Text(item.label) }
                             )
                         }
@@ -88,61 +77,55 @@ fun AppRoot(
                 }
             ) { contentPadding ->
                 when (destination) {
-                    MainDestination.DISCOVER -> Box(
-                        modifier = Modifier.fillMaxSize().padding(contentPadding)
-                    ) {
+                    MainDestination.DISCOVER -> Box(Modifier.fillMaxSize().padding(contentPadding)) {
                         ModrinthBrowserScreen()
                     }
-                    MainDestination.BUILDS -> Box(
-                        modifier = Modifier.fillMaxSize().padding(contentPadding)
-                    ) {
+                    MainDestination.BUILDS -> Box(Modifier.fillMaxSize().padding(contentPadding)) {
                         GameProfilesScreen()
                     }
-                    MainDestination.SETTINGS -> {
-                        if (showAmethystIntegration) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(contentPadding)
-                            ) {
-                                TextButton(onClick = { showAmethystIntegration = false }) {
-                                    Text("← Настройки")
-                                }
-                                Text(
-                                    "Настройки интеграции Amethyst",
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-                                LauncherAccessDiagnosticsScreen(
-                                    activity = activity,
-                                    incomingShareMessage = incomingShareMessage
-                                )
-                            }
-                        } else {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(contentPadding).padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                Text("Настройки", style = MaterialTheme.typography.headlineSmall)
-                                androidx.compose.foundation.layout.Row(
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Тёмная тема", style = MaterialTheme.typography.titleMedium)
-                                        Text(
-                                            if (darkTheme) "Чёрный фон и белый текст" else "Белый фон и чёрный текст",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    Switch(
-                                        checked = darkTheme,
-                                        onCheckedChange = {
-                                            darkTheme = it
-                                            prefs.edit().putBoolean("dark_theme", it).apply()
-                                        }
+                    MainDestination.SETTINGS -> when (settingsPage) {
+                        "journal" -> Column(Modifier.fillMaxSize().padding(contentPadding)) {
+                            TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
+                            DiagnosticsJournalScreen()
+                        }
+                        "amethyst" -> Column(Modifier.fillMaxSize().padding(contentPadding)) {
+                            TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
+                            Text(
+                                "Настройки интеграции Amethyst",
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            LauncherAccessDiagnosticsScreen(
+                                activity = activity,
+                                incomingShareMessage = incomingShareMessage
+                            )
+                        }
+                        else -> Column(
+                            modifier = Modifier.fillMaxSize().padding(contentPadding).padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Text("Настройки", style = MaterialTheme.typography.headlineSmall)
+                            androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Тёмная тема", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        if (darkTheme) "Чёрный фон и белый текст" else "Белый фон и чёрный текст",
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                                TextButton(onClick = { showAmethystIntegration = true }) {
-                                    Text("Настройки интеграции Amethyst")
-                                }
+                                Switch(
+                                    checked = darkTheme,
+                                    onCheckedChange = {
+                                        darkTheme = it
+                                        prefs.edit().putBoolean("dark_theme", it).apply()
+                                    }
+                                )
+                            }
+                            TextButton(onClick = { settingsPage = "amethyst" }) {
+                                Text("Интеграция Amethyst")
+                            }
+                            TextButton(onClick = { settingsPage = "journal" }) {
+                                Text("Журнал диагностики")
                             }
                         }
                     }
