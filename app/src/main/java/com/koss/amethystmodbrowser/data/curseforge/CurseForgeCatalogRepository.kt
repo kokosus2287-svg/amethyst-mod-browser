@@ -37,12 +37,20 @@ class CurseForgeCatalogRepository(
         query.text.trim().takeIf { it.isNotBlank() }?.let {
             params += "searchFilter=${enc(it)}"
         }
-        (query.gameVersion ?: query.requiredGameVersions.firstOrNull())
-            ?.takeIf { it.isNotBlank() }?.let { params += "gameVersion=${enc(it)}" }
-        val loader = query.loader?.takeIf { it.isNotBlank() && it != "UNKNOWN" }
-            ?: query.requiredLoaders.firstOrNull()
-        val hasGameVersion = query.gameVersion?.isNotBlank() == true || query.requiredGameVersions.isNotEmpty()
-        if (hasGameVersion) loader?.let { curseLoaderId(it)?.let { id -> params += "modLoaderType=$id" } }
+        val versions = query.gameVersion?.takeIf { it.isNotBlank() }?.let(::listOf)
+            ?: query.requiredGameVersions.toList()
+        when (versions.size) {
+            1 -> params += "gameVersion=${enc(versions.first())}"
+            in 2..Int.MAX_VALUE -> params += "gameVersions=${enc(JSONArray(versions).toString())}"
+        }
+        val loaders = (query.loader?.takeIf { it.isNotBlank() && it != "UNKNOWN" }?.let(::listOf)
+            ?: query.requiredLoaders.toList()).mapNotNull(::curseLoaderId).distinct()
+        if (versions.isNotEmpty()) {
+            when (loaders.size) {
+                1 -> params += "modLoaderType=${loaders.first()}"
+                in 2..Int.MAX_VALUE -> params += "modLoaderTypes=${enc(JSONArray(loaders).toString())}"
+            }
+        }
         val root = getJson("https://api.curseforge.com/v1/mods/search?${params.joinToString("&")}")
         val data = root.optJSONArray("data") ?: JSONArray()
         buildList {
