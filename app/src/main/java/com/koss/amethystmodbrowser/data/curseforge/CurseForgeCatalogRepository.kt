@@ -41,7 +41,8 @@ class CurseForgeCatalogRepository(
             ?.takeIf { it.isNotBlank() }?.let { params += "gameVersion=${enc(it)}" }
         val loader = query.loader?.takeIf { it.isNotBlank() && it != "UNKNOWN" }
             ?: query.requiredLoaders.firstOrNull()
-        loader?.let { curseLoaderId(it)?.let { id -> params += "modLoaderType=$id" } }
+        val hasGameVersion = query.gameVersion?.isNotBlank() == true || query.requiredGameVersions.isNotEmpty()
+        if (hasGameVersion) loader?.let { curseLoaderId(it)?.let { id -> params += "modLoaderType=$id" } }
         val root = getJson("https://api.curseforge.com/v1/mods/search?${params.joinToString("&")}")
         val data = root.optJSONArray("data") ?: JSONArray()
         buildList {
@@ -78,20 +79,25 @@ class CurseForgeCatalogRepository(
         require(project.platform == ModPlatform.CURSEFORGE)
         val root = getJson("https://api.curseforge.com/v1/mods/${project.platformProjectId}/files?pageSize=50&index=0")
         val data = root.optJSONArray("data") ?: JSONArray()
+        val modInfo = getJson("https://api.curseforge.com/v1/mods/${project.platformProjectId}").optJSONObject("data")
+        val latestIndexes = modInfo?.optJSONArray("latestFilesIndexes") ?: JSONArray()
+        val loaderByFileId = buildMap<Long, ModLoader> {
+            for (index in 0 until latestIndexes.length()) {
+                val entry = latestIndexes.optJSONObject(index) ?: continue
+                val loader = curseLoader(entry.optInt("modLoader")) ?: continue
+                put(entry.optLong("fileId"), loader)
+            }
+        }
         buildList {
             for (i in 0 until data.length()) {
                 val file = data.optJSONObject(i) ?: continue
                 if (!file.optBoolean("isAvailable", true)) continue
                 val id = file.optLong("id").toString()
                 val gameVersions = file.optJSONArray("gameVersions") ?: JSONArray()
-                val loaderIds = file.optJSONArray("modLoaderTypes") ?: JSONArray()
-                val loaders = buildSet {
-                    for (j in 0 until loaderIds.length()) curseLoader(loaderIds.optInt(j))?.let(::add)
-                    if (isEmpty()) {
-                        val legacy = file.optInt("modLoader", 0)
-                        curseLoader(legacy)?.let(::add)
-                    }
-                }
+                val loaders = loaderByFileId[id.toLongOrNull()]?.let { setOf(it) }.orEmpty()
+                val hashes = file.optJSONArray("hashes") ?: JSONArray()
+                val sha1 = (0 until hashes.length()).mapNotNull { hashes.optJSONObject(it) }
+                    .firstOrNull { it.optInt("algo") == 1 }?.optString("value")?.takeIf(String::isNotBlank)
                 val downloadUrl = file.optString("downloadUrl").takeIf(String::isNotBlank)
                     ?: getDownloadUrl(project.platformProjectId, id)
                 val releaseType = when (file.optInt("releaseType", 1)) {
@@ -115,7 +121,8 @@ class CurseForgeCatalogRepository(
                         loaders = loaders,
                         fileName = file.optString("fileName").ifBlank { "curseforge-$id.jar" },
                         downloadUrl = downloadUrl,
-                        sha256 = null
+                        sha256 = null,
+                        sha1 = sha1
                     )
                 )
             }
