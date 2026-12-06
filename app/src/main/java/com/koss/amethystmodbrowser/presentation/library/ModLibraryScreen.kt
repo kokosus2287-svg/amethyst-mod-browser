@@ -7,18 +7,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -33,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import com.koss.amethystmodbrowser.data.library.ModVersionStore
 import com.koss.amethystmodbrowser.data.library.StoredModArtifact
@@ -55,11 +52,9 @@ fun ModLibraryScreen() {
     val store = remember(context) { ModVersionStore(context) }
     var artifacts by remember { mutableStateOf<List<StoredModArtifact>>(emptyList()) }
     var builds by remember { mutableStateOf<List<DiscoveredGameDirectory>>(emptyList()) }
-    var selectedBuildId by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Оригиналы JAR хранятся во внутренней библиотеке приложения.") }
-    var menuExpanded by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Здесь хранятся оригиналы и сведения о версиях модов. Установка выполняется из Обзора.") }
 
     fun refreshArtifacts() {
         scope.launch {
@@ -75,11 +70,8 @@ fun ModLibraryScreen() {
             }
             builds = result.getOrElse { emptyList() }
             GameProfilesSession.directories = builds
-            if (selectedBuildId == null || builds.none { it.id == selectedBuildId }) {
-                selectedBuildId = builds.firstOrNull()?.id
-            }
             message = result.fold(
-                { "Найдено сборок: ${it.size}. Импорт копирует JAR, не удаляя и не изменяя оригиналы." },
+                { "Найдено сборок: ${it.size}. Импорт копирует JAR в библиотеку и не меняет исходные файлы." },
                 { "Не удалось просканировать сборки: ${it.message}" }
             )
             loading = false
@@ -114,14 +106,11 @@ fun ModLibraryScreen() {
             GameProfilesSession.treeUri = uri
             if (GameProfilesSession.directories.isNotEmpty()) {
                 builds = GameProfilesSession.directories
-                selectedBuildId = builds.firstOrNull()?.id
             } else {
                 scanBuilds(uri)
             }
         }
     }
-
-    val selectedBuild = builds.firstOrNull { it.id == selectedBuildId }
 
     Column(
         Modifier.fillMaxSize().padding(16.dp),
@@ -129,7 +118,7 @@ fun ModLibraryScreen() {
     ) {
         Text("Хранилище модов", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Каждая уникальная версия сохраняется как оригинальный JAR с SHA-256. Старые версии не удаляются автоматически.",
+            "Библиотека сохраняет версии локально, чтобы повторная установка в другие сборки не требовала повторного скачивания.",
             style = MaterialTheme.typography.bodyMedium
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,13 +138,15 @@ fun ModLibraryScreen() {
                 onClick = { GameProfilesSession.treeUri?.let(::scanBuilds) }
             ) { Text("Обновить сборки") }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (loading || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(message, style = MaterialTheme.typography.bodySmall)
 
-        if (builds.isNotEmpty()) {
-            Text("Импорт из сборок", style = MaterialTheme.typography.titleMedium)
+        Text("Импорт из сборок", style = MaterialTheme.typography.titleMedium)
+        if (builds.isEmpty()) {
+            Text("Сборки ещё не найдены. Выбери папку Amethyst или открой раздел «Сборки» и выполни сканирование.")
+        } else {
             LazyColumn(
-                modifier = Modifier.weight(0.8f, fill = false).fillMaxWidth(),
+                modifier = Modifier.weight(0.75f, fill = false).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(builds, key = { it.id }) { build ->
@@ -164,7 +155,10 @@ fun ModLibraryScreen() {
                             Modifier.fillMaxWidth().padding(10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
                                 Text(build.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     if (build.modsDirectory == null) "Папка mods не найдена"
@@ -185,21 +179,23 @@ fun ModLibraryScreen() {
                                                 var imported = 0
                                                 var failed = 0
                                                 jars.forEach { jar ->
-                                                    runCatching { store.importFromBuild(jar, build.directory.uri.toString(), build.name) }
-                                                        .onSuccess { imported++ }
-                                                        .onFailure { failed++ }
+                                                    runCatching {
+                                                        store.importFromBuild(
+                                                            jar, build.directory.uri.toString(), build.name
+                                                        )
+                                                    }.onSuccess { imported++ }.onFailure { failed++ }
                                                 }
-                                                imported to (jars.size to failed)
+                                                Triple(imported, jars.size, failed)
                                             }
                                         }
-                                        result.onSuccess { (imported, totals) ->
-                                            message = "Сборка «${build.name}»: сохранено ${imported} из ${totals.first}; ошибок: ${totals.second}."
+                                        result.onSuccess { (imported, total, failed) ->
+                                            message = "Сборка «${build.name}»: сохранено $imported из $total; ошибок: $failed."
                                             ProjectJournal.log(
                                                 context,
-                                                level = if (totals.second == 0) "INFO" else "WARN",
+                                                level = if (failed == 0) "INFO" else "WARN",
                                                 component = "Mod library",
                                                 event = "Build mods imported",
-                                                details = "build=${build.name}; total=${totals.first}; imported=$imported; failed=${totals.second}"
+                                                details = "build=${build.name}; total=$total; imported=$imported; failed=$failed"
                                             )
                                         }.onFailure {
                                             message = "Ошибка импорта: ${it.message}"
@@ -213,32 +209,11 @@ fun ModLibraryScreen() {
                     }
                 }
             }
-        } else {
-            Text("Сборки ещё не найдены. Выбери папку Amethyst или открой раздел «Сборки» и выполни сканирование.")
         }
 
         Text("Сохранённые версии (${artifacts.size})", style = MaterialTheme.typography.titleMedium)
-        if (builds.isNotEmpty()) {
-            Box {
-                OutlinedButton(onClick = { menuExpanded = true }) {
-                    Text("Установить в: ${selectedBuild?.name ?: "выбери сборку"}")
-                }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    builds.forEach { build ->
-                        DropdownMenuItem(
-                            text = { Text(build.name) },
-                            onClick = {
-                                selectedBuildId = build.id
-                                menuExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (artifacts.isEmpty()) {
-            Text("Библиотека пока пуста. Скачанные через приложение моды будут сохраняться автоматически.")
+            Text("Библиотека пока пуста. Моды, устанавливаемые через Обзор, будут сохраняться автоматически.")
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -261,34 +236,6 @@ fun ModLibraryScreen() {
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text("SHA-256: ${artifact.sha256.take(16)}…", style = MaterialTheme.typography.labelSmall)
-                            OutlinedButton(
-                                enabled = selectedBuild != null && !busy,
-                                onClick = {
-                                    val target = selectedBuild ?: return@OutlinedButton
-                                    busy = true
-                                    scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                store.installToBuild(artifact, target.directory, target.directory.uri.toString())
-                                            }
-                                        }
-                                        message = result.fold(
-                                            { "Установлена сохранённая версия ${artifact.displayName} в «${target.name}» ($it)." },
-                                            { "Не установлено: ${it.message}" }
-                                        )
-                                        ProjectJournal.log(
-                                            context,
-                                            level = if (result.isSuccess) "INFO" else "WARN",
-                                            component = "Mod library",
-                                            event = "Archived version installed",
-                                            details = "sha256=${artifact.sha256}; build=${target.name}; result=${message}",
-                                            error = result.exceptionOrNull()
-                                        )
-                                        refreshArtifacts()
-                                        busy = false
-                                    }
-                                }
-                            ) { Text("Установить в выбранную сборку") }
                         }
                     }
                 }
@@ -298,7 +245,7 @@ fun ModLibraryScreen() {
 }
 
 private fun sourceLabel(source: String): String = when (source) {
-    "download" -> "скачивание"
+    "download" -> "скачивание в mods"
     "build" -> "импорт из сборки"
     "multiple" -> "несколько источников"
     else -> source
