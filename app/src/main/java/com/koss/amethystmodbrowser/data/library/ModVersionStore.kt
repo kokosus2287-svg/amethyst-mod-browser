@@ -59,6 +59,38 @@ class ModVersionStore(context: Context) {
             }
             .sortedByDescending { it.importedAt }
 
+    /**
+     * Indexes matching JARs already present in scanned builds. Hashes each local JAR once,
+     * then attaches Modrinth's project/file metadata without downloading anything.
+     */
+    @Synchronized
+    fun indexInstalledVersions(
+        versions: List<ModVersion>,
+        buildDirectories: List<Pair<DocumentFile, String>>
+    ): List<StoredModArtifact> {
+        val byHash = versions.mapNotNull { version ->
+            version.sha256?.takeIf { it.isNotBlank() }?.lowercase()?.let { it to version }
+        }.toMap()
+        if (byHash.isNotEmpty()) {
+            buildDirectories.distinctBy { it.first.uri.toString() }.forEach { (build, buildName) ->
+                val mods = build.findFile("mods")?.takeIf { it.isDirectory } ?: return@forEach
+                mods.listFiles().filter {
+                    it.isFile && it.name?.endsWith(".jar", ignoreCase = true) == true
+                }.forEach { jar ->
+                    val hash = runCatching {
+                        appContext.contentResolver.openInputStream(jar.uri)?.use(::sha256)
+                    }.getOrNull() ?: return@forEach
+                    val version = byHash[hash] ?: return@forEach
+                    runCatching {
+                        importFromBuild(jar, build.uri.toString(), buildName, version)
+                    }
+                }
+            }
+        }
+        val project = versions.firstOrNull() ?: return emptyList()
+        return installedVersions(project.platform, project.projectId)
+    }
+
     @Synchronized
     fun importFromBuild(
         file: DocumentFile,
