@@ -63,6 +63,9 @@ fun ModrinthBrowserScreen() {
     var selectedVersion by remember { mutableStateOf<ModVersion?>(null) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorite_projects", emptySet())?.toSet().orEmpty()) }
     var showFilters by remember { mutableStateOf(false) }
+    var showInstallPicker by remember { mutableStateOf(false) }
+    var pendingInstallVersion by remember { mutableStateOf<ModVersion?>(null) }
+    var installSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showFolderSettings by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Выбери папку Amethyst или начни поиск модов.") }
     var busy by remember { mutableStateOf(false) }
@@ -255,10 +258,16 @@ fun ModrinthBrowserScreen() {
                 }
             }
             Button(
-                enabled = !busy && selectedDirectoryIds.isNotEmpty() && versions.any { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true },
+                enabled = !busy && gameDirectories.isNotEmpty() && versions.any { compatibility(it, gameVersion, loader, gameDirectories, if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds) == true },
                 onClick = {
-                    val latest = versions.firstOrNull { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true }
-                    if (latest != null) installVersion(context, scope, installer, latest, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                    val latest = versions.firstOrNull { compatibility(it, gameVersion, loader, gameDirectories, if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds) == true }
+                    if (latest != null) {
+                        if (selectedDirectoryIds.isEmpty()) {
+                            pendingInstallVersion = latest
+                            installSelection = emptySet()
+                            showInstallPicker = true
+                        } else installVersion(context, scope, installer, latest, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Скачать последнюю подходящую") }
@@ -282,8 +291,12 @@ fun ModrinthBrowserScreen() {
                                         Text("${version.gameVersions.joinToString()} • ${version.loaders.joinToString { it.name.lowercase() }}", style = MaterialTheme.typography.bodySmall)
                                         Text(if (compatible == true) "Совместима" else "Несовместима или совместимость не подтверждена", style = MaterialTheme.typography.labelSmall)
                                     }
-                                    Button(enabled = compatible == true && selectedDirectoryIds.isNotEmpty() && !busy, onClick = {
-                                        installVersion(context, scope, installer, version, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                                    Button(enabled = compatible == true && gameDirectories.isNotEmpty() && !busy, onClick = {
+                                        if (selectedDirectoryIds.isEmpty()) {
+                                            pendingInstallVersion = version
+                                            installSelection = emptySet()
+                                            showInstallPicker = true
+                                        } else installVersion(context, scope, installer, version, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
                                     }) { Text("Скачать") }
                                 }
                                 TextButton(onClick = { selectedVersion = version }) { Text("Подробнее о версии") }
@@ -323,6 +336,56 @@ fun ModrinthBrowserScreen() {
         )
     }
 
+
+    if (showInstallPicker) {
+        val candidate = pendingInstallVersion
+        AlertDialog(
+            onDismissRequest = { showInstallPicker = false; pendingInstallVersion = null },
+            title = { Text("Выбери сборки для установки") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text("Выбранная версия будет проверена для каждой сборки. Установка доступна, только если она совместима со всеми отмеченными.")
+                    gameDirectories.forEach { directory ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = directory.id in installSelection,
+                                onCheckedChange = { checked ->
+                                    installSelection = if (checked) installSelection + directory.id else installSelection - directory.id
+                                }
+                            )
+                            Column {
+                                Text(directory.name)
+                                Text("${directory.minecraftVersion ?: "Версия неизвестна"} • ${directory.loader?.name ?: "Загрузчик неизвестен"}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    if (candidate != null && installSelection.isNotEmpty()) {
+                        Text(
+                            if (compatibility(candidate, "", "Любой", gameDirectories, installSelection) == true) "Совместимость подтверждена для всех выбранных сборок."
+                            else "Эта версия подходит не всем выбранным сборкам или данные сборки неизвестны.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = candidate != null && installSelection.isNotEmpty() &&
+                        compatibility(candidate, "", "Любой", gameDirectories, installSelection) == true && !busy,
+                    onClick = {
+                        val chosen = candidate ?: return@TextButton
+                        val targets = installSelection
+                        selectedDirectoryIds = targets
+                        showInstallPicker = false
+                        pendingInstallVersion = null
+                        installVersion(context, scope, installer, chosen, gameDirectories, targets, { busy = it }, { status = it })
+                    }
+                ) { Text("Установить") }
+            },
+            dismissButton = { TextButton(onClick = { showInstallPicker = false; pendingInstallVersion = null }) { Text("Отмена") } }
+        )
+    }
+
     selectedVersion?.let { version ->
         AlertDialog(
             onDismissRequest = { selectedVersion = null },
@@ -340,11 +403,15 @@ fun ModrinthBrowserScreen() {
             },
             confirmButton = {
                 TextButton(
-                    enabled = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true && selectedDirectoryIds.isNotEmpty() && !busy,
+                    enabled = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true && gameDirectories.isNotEmpty() && !busy,
                     onClick = {
                         val chosen = version
                         selectedVersion = null
-                        installVersion(context, scope, installer, chosen, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+                        if (selectedDirectoryIds.isEmpty()) {
+                            pendingInstallVersion = chosen
+                            installSelection = emptySet()
+                            showInstallPicker = true
+                        } else installVersion(context, scope, installer, chosen, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
                     }
                 ) { Text("Скачать эту версию") }
             },
