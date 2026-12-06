@@ -6,7 +6,6 @@ import com.koss.amethystmodbrowser.data.library.ModVersionStore
 import com.koss.amethystmodbrowser.domain.model.ModVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -45,7 +44,6 @@ class ModDownloadInstaller(private val context: Context) {
                     buildId = gameDirectory.uri.toString(),
                     sourceBuildDirectory = sourceBuild
                 )
-                val objectFile = File(context.filesDir, "mod-library/objects/${saved.sha256}.jar")
                 InstalledModResult(
                     fileName = installedName,
                     sha256 = saved.sha256,
