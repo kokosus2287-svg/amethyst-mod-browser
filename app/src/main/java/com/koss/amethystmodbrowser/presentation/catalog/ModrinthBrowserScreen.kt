@@ -142,7 +142,14 @@ fun ModrinthBrowserScreen() {
             nextOffset = projects.size
             hasMore = result.isSuccess && projects.size == SEARCH_PAGE_SIZE
             status = if (result.isSuccess) "Показано модов: ${projects.size}. Прокрути вниз для продолжения." else status
-            ProjectJournal.append(context, "Поиск Modrinth", "Запрос='${searchText.ifBlank { "популярные моды" }}'; первая страница=${projects.size}")
+            ProjectJournal.log(
+                context,
+                level = if (result.isSuccess) "INFO" else "ERROR",
+                component = "Modrinth",
+                event = "Search completed",
+                details = "query='${searchText.ifBlank { "popular mods" }}'; popular=$popular; resultCount=${projects.size}; filters=version:$gameVersion,loader:$loader,categories:$selectedCategories; status=$status",
+                error = result.exceptionOrNull()
+            )
             busy = false
         }
     }
@@ -162,6 +169,14 @@ fun ModrinthBrowserScreen() {
             } else {
                 hasMore = false
                 status = "Не удалось загрузить следующую страницу: ${result.exceptionOrNull()?.message}"
+                ProjectJournal.log(
+                    context, "ERROR", "Modrinth", "Next page failed",
+                    "offset=$offset; message=${result.exceptionOrNull()?.message}",
+                    result.exceptionOrNull()
+                )
+            }
+            if (result.isSuccess) {
+                ProjectJournal.log(context, component = "Modrinth", event = "Next page loaded", details = "offset=$offset; received=${result.getOrDefault(emptyList()).size}; total=${projects.size}")
             }
             loadingMore = false
         }
@@ -181,6 +196,14 @@ fun ModrinthBrowserScreen() {
             versions = versionResult.getOrElse { emptyList() }
                 .sortedByDescending { compatibility(it, gameVersion, loader, gameDirectories, selectedDirectoryIds) == true }
             status = if (versionResult.isSuccess) "Версий найдено: ${versions.size}" else "Ошибка загрузки версий: ${versionResult.exceptionOrNull()?.message}"
+            ProjectJournal.log(
+                context,
+                level = if (versionResult.isSuccess && descriptionResult.isSuccess) "INFO" else "WARN",
+                component = "Modrinth",
+                event = "Project opened",
+                details = "project=${project.title}; slug=${project.slug}; descriptionOk=${descriptionResult.isSuccess}; versionsOk=${versionResult.isSuccess}; versions=${versions.size}",
+                error = versionResult.exceptionOrNull() ?: descriptionResult.exceptionOrNull()
+            )
             busy = false
         }
     }
@@ -701,9 +724,9 @@ private fun installVersion(
             val result = withContext(Dispatchers.IO) { installer.downloadAndInstall(version, target.directory) }
             result.onSuccess {
                 successCount++
-                ProjectJournal.append(context, "Установка мода", "Версия='${version.versionName}'; файл='${it.fileName}'; папка='${target.directory.uri}'")
+                ProjectJournal.log(context, component = "Installer", event = "Mod installed", details = "version=${version.versionName}; file=${it.fileName}; target=${target.directory.uri}")
             }.onFailure {
-                ProjectJournal.append(context, "Ошибка установки", "${version.fileName}: ${it.message}")
+                ProjectJournal.log(context, "ERROR", "Installer", "Mod installation failed", "file=${version.fileName}; target=${target.directory.uri}; message=${it.message}", it)
                 setStatus("Ошибка установки в ${target.name}: ${it.message}")
             }
         }
