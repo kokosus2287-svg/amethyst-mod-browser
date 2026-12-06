@@ -3,6 +3,7 @@ package com.koss.amethystmodbrowser.integration.access
 import com.koss.amethystmodbrowser.domain.model.ModLoader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.json.JSONObject
 import org.junit.Test
 
 class SafGameDirectoryScannerTest {
@@ -49,5 +50,31 @@ class SafGameDirectoryScannerTest {
     @Test
     fun vanillaVersionHasNoModLoader() {
         assertNull(SafGameDirectoryScanner.detectLoader("1.21.1", null))
+    }
+}
+
+
+    @Test
+    fun vanillaIsDistinctWhenVersionMetadataIsReadable() {
+        assertEquals(
+            ModLoader.VANILLA,
+            SafGameDirectoryScanner.detectLoader("1.21.1", JSONObject("{}"))
+        )
+    }
+
+    @Test
+    fun missingMetadataDoesNotPretendUnknownProfileIsVanilla() {
+        assertNull(SafGameDirectoryScanner.detectLoader("custom-profile-id", null))
+    }
+
+    @Test
+    fun inheritedFabricLibraryIsDetected() {
+        val metadata = JSONObject(
+            """{"libraries":[{"name":"net.fabricmc:fabric-loader:0.16.9"}]}"""
+        )
+        assertEquals(
+            ModLoader.FABRIC,
+            SafGameDirectoryScanner.detectLoader("custom-profile-id", metadata)
+        )
     }
 }
