@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -212,7 +213,7 @@ fun ModrinthBrowserScreen() {
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (detailTab == "Описание") {
-                MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." }, darkTheme = MaterialTheme.colorScheme.background == androidx.compose.ui.graphics.Color(0xFF121212))
+                MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." }, darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     versions.forEach { version ->
@@ -566,7 +567,7 @@ private fun installVersion(
 
 @Composable
 private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
-    val background = if (darkTheme) "#121212" else "#ffffff"
+    val background = if (darkTheme) "#000000" else "#ffffff"
     val foreground = if (darkTheme) "#f5f5f5" else "#171717"
     val html = remember(markdown, darkTheme) { markdownToSafeHtml(markdown, background, foreground) }
     AndroidView(
@@ -580,7 +581,7 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean) {
                 settings.loadsImagesAutomatically = true
                 settings.blockNetworkImage = false
                 webViewClient = WebViewClient()
-                setBackgroundColor(if (darkTheme) android.graphics.Color.rgb(18, 18, 18) else android.graphics.Color.WHITE)
+                setBackgroundColor(if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
             }
         },
         update = { webView -> webView.loadDataWithBaseURL("https://cdn.modrinth.com/", html, "text/html", "UTF-8", null) }
