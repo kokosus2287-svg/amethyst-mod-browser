@@ -40,6 +40,33 @@ class SafGameDirectoryScannerTest {
     }
 
     @Test
+    fun dateBasedNeoforgeVersionKeepsMinecraftYearVersion() {
+        assertEquals(
+            "26.3",
+            SafGameDirectoryScanner.detectMinecraftVersion("neoforge-26.3.0", null)
+        )
+    }
+
+    @Test
+    fun dateBasedMinecraftVersionIdIsRecognizedDirectly() {
+        assertEquals(
+            "26.3",
+            SafGameDirectoryScanner.detectMinecraftVersion("26.3", null)
+        )
+    }
+
+    @Test
+    fun neoforgeLoaderIsDetectedFromVersionLibraries() {
+        val metadata = JSONObject(
+            """{"libraries":[{"name":"net.neoforged:neoforge:26.3.0"}]}"""
+        )
+        assertEquals(
+            ModLoader.NEOFORGE,
+            SafGameDirectoryScanner.detectLoader("26.3", metadata)
+        )
+    }
+
+    @Test
     fun fabricLoaderIsDetectedFromVersionId() {
         assertEquals(
             ModLoader.FABRIC,
