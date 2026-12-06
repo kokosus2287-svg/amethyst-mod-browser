@@ -112,7 +112,7 @@ object SafGameDirectoryScanner {
     }
 
     private fun resolveGameDirectory(root: DocumentFile, rawPath: String): DocumentFile? {
-        var relative = rawPath.replace('\\\\', '/')
+        var relative = rawPath.replace('\\', '/')
         val filesMarker = "/files/"
         if (relative.contains(filesMarker)) {
             relative = relative.substringAfter(filesMarker)
