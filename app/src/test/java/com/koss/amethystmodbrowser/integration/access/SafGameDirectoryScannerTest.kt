@@ -56,6 +56,23 @@ class SafGameDirectoryScannerTest {
     }
 
     @Test
+    fun standaloneBuildUsesOnlyUnambiguousVersionMetadata() {
+        assertEquals(
+            "26.3",
+            SafGameDirectoryScanner.selectUnambiguousVersionId(
+                listOf("26.3"),
+                "26.3"
+            )
+        )
+        assertNull(
+            SafGameDirectoryScanner.selectUnambiguousVersionId(
+                listOf("26.3", "26.2"),
+                "Custom Instance"
+            )
+        )
+    }
+
+    @Test
     fun neoforgeLoaderIsDetectedFromVersionLibraries() {
         val metadata = JSONObject(
             """{"libraries":[{"name":"net.neoforged:neoforge:26.3.0"}]}"""
