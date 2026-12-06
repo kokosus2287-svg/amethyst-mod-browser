@@ -76,7 +76,7 @@ object SafGameDirectoryScanner {
                                 modsDirectory = mods,
                                 evidence = "Путь сборки найден в launcher_profiles.json",
                                 minecraftVersion = profile.optString("lastVersionId").let { id ->
-                                    Regex("""\\d+\\.\\d+(?:\\.\\d+)?""").find(id)?.value
+                                    Regex("""\d+\.\d+(?:\.\d+)?""").find(id)?.value
                                 },
                                 loader = profile.optString("lastVersionId").lowercase().let { id ->
                                     when {
