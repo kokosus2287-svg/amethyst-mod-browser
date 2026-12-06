@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,33 +53,23 @@ fun DiagnosticsJournalScreen() {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Все", "ERROR", "WARN", "INFO").forEach { level ->
-                FilterChip(
-                    selected = selectedLevel == level,
-                    onClick = { selectedLevel = level },
-                    label = { Text(level) }
-                )
+                FilterChip(selected = selectedLevel == level, onClick = { selectedLevel = level }, label = { Text(level) })
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Все") .plus(components.drop(1)).take(5).forEach { component ->
-                FilterChip(
-                    selected = selectedComponent == component,
-                    onClick = { selectedComponent = component },
-                    label = { Text(component) }
-                )
+            listOf("Все").plus(components.drop(1)).take(5).forEach { component ->
+                FilterChip(selected = selectedComponent == component, onClick = { selectedComponent = component }, label = { Text(component) })
             }
         }
         Text("Показано: ${visible.size} / ${records.size}", style = MaterialTheme.typography.labelMedium)
         if (visible.isEmpty()) {
             Text("Нет записей для выбранного фильтра.")
         } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visible, key = { "${it.timestamp}-${it.component}-${it.event}" }) { entry ->
-                    JournalRecordCard(entry)
-                }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Add the index to avoid duplicate lazy-list keys for events recorded in the same millisecond.
+                itemsIndexed(visible, key = { index, entry ->
+                    "${entry.timestamp}-${entry.component}-${entry.event}-$index"
+                }) { _, entry -> JournalRecordCard(entry) }
             }
         }
     }
@@ -103,15 +93,24 @@ fun DiagnosticsJournalScreen() {
 
 @Composable
 private fun JournalRecordCard(entry: JournalRecord) {
+    var expanded by remember(entry.timestamp, entry.component, entry.event) { mutableStateOf(false) }
     val time = remember(entry.timestamp) {
         SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.ROOT).format(Date(entry.timestamp))
     }
+    val lines = remember(entry.details) { entry.details.lines() }
+    val canExpand = lines.size > 3 || entry.details.length > 240
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("[$time] [${entry.level}] ${entry.component}", style = MaterialTheme.typography.labelMedium)
             Text(entry.event, style = MaterialTheme.typography.titleSmall)
             if (entry.details.isNotBlank()) {
-                Text(entry.details, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (expanded || !canExpand) entry.details else lines.take(3).joinToString("\n"),
+                    style = MaterialTheme.typography.bodySmall
+                )
+                if (canExpand) TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Свернуть" else "Показать всё")
+                }
             }
         }
     }

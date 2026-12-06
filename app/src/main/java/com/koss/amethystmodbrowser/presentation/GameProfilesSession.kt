@@ -11,4 +11,5 @@ object GameProfilesSession {
     var directories by mutableStateOf<List<DiscoveredGameDirectory>>(emptyList())
     var selectedIds by mutableStateOf<Set<String>>(emptySet())
     var scanMessage by mutableStateOf("Папка Amethyst ещё не выбрана.")
+    var openedBuildId by mutableStateOf<String?>(null)
 }

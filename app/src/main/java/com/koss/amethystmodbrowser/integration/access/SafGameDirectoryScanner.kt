@@ -373,9 +373,10 @@ object SafGameDirectoryScanner {
 
     private fun metadataLibraryNames(metadata: JSONObject?): List<String> {
         val libraries = metadata?.optJSONArray("libraries") ?: return emptyList()
-        return (0 until libraries.length()).mapNotNull { index ->
+        val names = (0 until libraries.length()).mapNotNull { index ->
             libraries.optJSONObject(index)?.optString("name")?.takeIf { it.isNotBlank() }
         }
+        return if (names.size <= 3) names else names.take(3) + "+${names.size - 3} ещё"
     }
 
     private fun resolveGameDirectory(root: DocumentFile, rawPath: String): DocumentFile? {
