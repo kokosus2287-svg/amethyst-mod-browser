@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -47,6 +49,7 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
     var darkTheme by remember { mutableStateOf(prefs.getBoolean("dark_theme", false)) }
     var destination by remember { mutableStateOf(MainDestination.DISCOVER) }
     var settingsPage by remember { mutableStateOf("root") }
+    var curseForgeKey by remember { mutableStateOf(prefs.getString("curseforge_api_key", "").orEmpty()) }
 
     val scheme = if (darkTheme) {
         darkColorScheme(
@@ -84,6 +87,35 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
                         GameProfilesScreen()
                     }
                     MainDestination.SETTINGS -> when (settingsPage) {
+                        "curseforge" -> Column(
+                            Modifier.fillMaxSize().padding(contentPadding).padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
+                            Text("CurseForge", style = MaterialTheme.typography.headlineSmall)
+                            Text(
+                                "Для API CurseForge нужен собственный ключ разработчика. Он не вшивается в приложение. Вставь его сюда; значение хранится в настройках приложения и не попадает в журнал.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            OutlinedTextField(
+                                value = curseForgeKey,
+                                onValueChange = { curseForgeKey = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                label = { Text("API key") }
+                            )
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    prefs.edit().putString("curseforge_api_key", curseForgeKey.trim()).commit()
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Сохранить ключ") }
+                            Text(
+                                "Получение ключа: console.curseforge.com → CurseForge for Studios. Доступ выдаётся CurseForge отдельно.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         "journal" -> Column(Modifier.fillMaxSize().padding(contentPadding)) {
                             TextButton(onClick = { settingsPage = "root" }) { Text("← Настройки") }
                             DiagnosticsJournalScreen()
@@ -123,6 +155,9 @@ fun AppRoot(activity: ComponentActivity, incomingShareMessage: String?) {
                             }
                             TextButton(onClick = { settingsPage = "amethyst" }) {
                                 Text("Интеграция Amethyst")
+                            }
+                            TextButton(onClick = { settingsPage = "curseforge" }) {
+                                Text("CurseForge API")
                             }
                             TextButton(onClick = { settingsPage = "journal" }) {
                                 Text("Журнал диагностики")
