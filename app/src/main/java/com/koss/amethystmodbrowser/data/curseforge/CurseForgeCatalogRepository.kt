@@ -31,7 +31,12 @@ class CurseForgeCatalogRepository(
             "classId=6",
             "pageSize=${query.limit.coerceIn(1, 50)}",
             "index=${query.offset.coerceAtLeast(0)}",
-            "sortField=2",
+            "sortField=${when (query.sortOrder) {
+                "downloads" -> 6
+                "newest" -> 11
+                "updated" -> 3
+                else -> 2
+            }}",
             "sortOrder=desc"
         )
         query.text.trim().takeIf { it.isNotBlank() }?.let {
