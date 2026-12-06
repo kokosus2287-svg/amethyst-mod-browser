@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -105,6 +106,7 @@ fun ModrinthBrowserScreen() {
 
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
     val scrollState = rememberScrollState()
+    val searchListState = rememberLazyListState()
 
     fun buildSearchQuery(popular: Boolean, offset: Int) = ModSearchQuery(
         text = if (popular) "" else searchText,
@@ -183,10 +185,13 @@ fun ModrinthBrowserScreen() {
         }
     }
 
-    LaunchedEffect(scrollState.value, scrollState.maxValue, projects.size, hasMore, loadingMore, selectedProject, busy) {
-        val remaining = scrollState.maxValue - scrollState.value
+    LaunchedEffect(
+        searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+        projects.size, hasMore, loadingMore, selectedProject, busy
+    ) {
+        val lastVisibleIndex = searchListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
         if (selectedProject == null && projects.isNotEmpty() && hasMore &&
-            !busy && !loadingMore && remaining < 450
+            !busy && !loadingMore && lastVisibleIndex >= projects.size - 3
         ) {
             loadNextPage()
         }
@@ -201,29 +206,47 @@ fun ModrinthBrowserScreen() {
 
 
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(scrollState), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (selectedProject == null) {
-            Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
-
-            OutlinedTextField(
-                value = searchText, onValueChange = { searchText = it },
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("Название мода") }
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !busy, onClick = { runSearch() }) { Text("Найти") }
-                OutlinedButton(enabled = !busy, onClick = { runSearch(popular = true) }) { Text("Популярные") }
-                OutlinedButton(onClick = { showFilters = true }) { Text("Фильтры") }
-            }
-            Text("Совместимость со сборками: ${if (selectedDirectoryIds.isEmpty()) "не выбраны" else selectedDirectoryIds.size}", style = MaterialTheme.typography.bodySmall)
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(status, style = MaterialTheme.typography.bodySmall)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                projects.forEach { project ->
+            LazyColumn(
+                state = searchListState,
+                modifier = Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "search-controls") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
+                        OutlinedTextField(
+                            value = searchText, onValueChange = { searchText = it },
+                            modifier = Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text("Название мода") }
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(enabled = !busy, onClick = { runSearch() }) { Text("Найти") }
+                            OutlinedButton(enabled = !busy, onClick = { runSearch(popular = true) }) { Text("Популярные") }
+                            OutlinedButton(onClick = { showFilters = true }) { Text("Фильтры") }
+                        }
+                        Text(
+                            "Совместимость со сборками: ${if (selectedDirectoryIds.isEmpty()) "не выбраны" else selectedDirectoryIds.size}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(status, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                items(projects, key = { it.platformProjectId }) { project ->
                     Card(onClick = { openProject(project) }) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(52.dp), imageLoader = modImageLoader)
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (project.iconUrl != null) {
+                                AsyncImage(
+                                    model = project.iconUrl,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(52.dp),
+                                    imageLoader = modImageLoader
+                                )
+                            }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(project.title, style = MaterialTheme.typography.titleMedium)
@@ -233,92 +256,156 @@ fun ModrinthBrowserScreen() {
                         }
                     }
                 }
-                if (loadingMore) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Text("Загружаю следующую страницу…", style = MaterialTheme.typography.labelSmall)
-                } else if (hasMore && projects.isNotEmpty()) {
-                    Text("Прокрути вниз — загрузятся следующие моды", style = MaterialTheme.typography.labelSmall)
+                item(key = "search-footer") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (loadingMore) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("Загружаю следующую страницу…", style = MaterialTheme.typography.labelSmall)
+                        } else if (hasMore && projects.isNotEmpty()) {
+                            Text("Прокрути вниз — загрузятся следующие моды", style = MaterialTheme.typography.labelSmall)
+                        }
+                        OutlinedButton(
+                            onClick = { ProjectJournal.share(context) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Экспортировать журнал текстом") }
+                    }
                 }
+            }
+            if (searchListState.firstVisibleItemIndex > 0) {
+                FloatingActionButton(
+                    onClick = { scope.launch { searchListState.animateScrollToItem(0) } },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+                ) { Text("↑") }
             }
         } else {
             val project = selectedProject!!
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { selectedProject = null; selectedVersion = null }) { Text("← Назад к поиску") }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = {
-                    val id = project.platformProjectId
-                    favorites = (if (id in favorites) favorites - id else favorites + id).also { prefs.edit().putStringSet("favorite_projects", it).apply() }
-                }) { Text(if (project.platformProjectId in favorites) "★ В избранном" else "☆ Избранное") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (project.iconUrl != null) AsyncImage(model = project.iconUrl, contentDescription = null, modifier = Modifier.size(76.dp), imageLoader = modImageLoader)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(project.title, style = MaterialTheme.typography.headlineSmall)
-                    Text(project.description, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Button(
-                enabled = !busy && gameDirectories.isNotEmpty() && versions.any { compatibility(it, gameVersion, loader, gameDirectories, if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds) == true },
-                onClick = {
-                    val latest = versions.firstOrNull { compatibility(it, gameVersion, loader, gameDirectories, if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds) == true }
-                    if (latest != null) {
-                        if (selectedDirectoryIds.isEmpty()) {
-                            pendingInstallVersion = latest
-                            installSelection = emptySet()
-                            showInstallPicker = true
-                        } else installVersion(context, scope, installer, latest, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
+            Column(
+                Modifier.fillMaxSize().padding(16.dp).verticalScroll(scrollState),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { selectedProject = null; selectedVersion = null }) {
+                        Text("← Назад к поиску")
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Скачать последнюю подходящую") }
-            TabRow(selectedTabIndex = if (detailTab == "Описание") 0 else 1) {
-                listOf("Описание", "Версии").forEachIndexed { index, tab ->
-                    Tab(selected = detailTab == tab, onClick = { detailTab = tab }, text = { Text(tab) })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val id = project.platformProjectId
+                        favorites = (if (id in favorites) favorites - id else favorites + id)
+                            .also { prefs.edit().putStringSet("favorite_projects", it).apply() }
+                    }) { Text(if (project.platformProjectId in favorites) "★ В избранном" else "☆ Избранное") }
                 }
-            }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (detailTab == "Описание") {
-                MarkdownDescription(projectBody.ifBlank { "Описание отсутствует." }, darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f)
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    versions.forEach { version ->
-                        val compatible = compatibility(version, gameVersion, loader, gameDirectories, selectedDirectoryIds)
-                        Card {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(version.versionName, style = MaterialTheme.typography.titleMedium)
-                                        Text("${version.gameVersions.joinToString()} • ${version.loaders.joinToString { it.name.lowercase() }}", style = MaterialTheme.typography.bodySmall)
-                                        Text(if (compatible == true) "Совместима" else "Несовместима или совместимость не подтверждена", style = MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (project.iconUrl != null) {
+                        AsyncImage(
+                            model = project.iconUrl,
+                            contentDescription = null,
+                            modifier = Modifier.size(76.dp),
+                            imageLoader = modImageLoader
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(project.title, style = MaterialTheme.typography.headlineSmall)
+                        Text(project.description, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Button(
+                    enabled = !busy && gameDirectories.isNotEmpty() && versions.any {
+                        compatibility(
+                            it, gameVersion, loader, gameDirectories,
+                            if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds
+                        ) == true
+                    },
+                    onClick = {
+                        val latest = versions.firstOrNull {
+                            compatibility(
+                                it, gameVersion, loader, gameDirectories,
+                                if (selectedDirectoryIds.isEmpty()) emptySet() else selectedDirectoryIds
+                            ) == true
+                        }
+                        if (latest != null) {
+                            if (selectedDirectoryIds.isEmpty()) {
+                                pendingInstallVersion = latest
+                                installSelection = emptySet()
+                                showInstallPicker = true
+                            } else installVersion(
+                                context, scope, installer, latest, gameDirectories,
+                                selectedDirectoryIds, { busy = it }, { status = it }
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Скачать последнюю подходящую") }
+                TabRow(selectedTabIndex = if (detailTab == "Описание") 0 else 1) {
+                    listOf("Описание", "Версии").forEach { tab ->
+                        Tab(selected = detailTab == tab, onClick = { detailTab = tab }, text = { Text(tab) })
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (detailTab == "Описание") {
+                    MarkdownDescription(
+                        projectBody.ifBlank { "Описание отсутствует." },
+                        darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        versions.forEach { version ->
+                            val compatible = compatibility(
+                                version, gameVersion, loader, gameDirectories, selectedDirectoryIds
+                            )
+                            Card {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(version.versionName, style = MaterialTheme.typography.titleMedium)
+                                            Text(
+                                                "${version.gameVersions.joinToString()} • ${version.loaders.joinToString { it.name.lowercase() }}",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            Text(
+                                                if (compatible == true) "Совместима"
+                                                else "Несовместима или совместимость не подтверждена",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
+                                        Button(
+                                            enabled = compatible == true && gameDirectories.isNotEmpty() && !busy,
+                                            onClick = {
+                                                if (selectedDirectoryIds.isEmpty()) {
+                                                    pendingInstallVersion = version
+                                                    installSelection = emptySet()
+                                                    showInstallPicker = true
+                                                } else installVersion(
+                                                    context, scope, installer, version, gameDirectories,
+                                                    selectedDirectoryIds, { busy = it }, { status = it }
+                                                )
+                                            }
+                                        ) { Text("Скачать") }
                                     }
-                                    Button(enabled = compatible == true && gameDirectories.isNotEmpty() && !busy, onClick = {
-                                        if (selectedDirectoryIds.isEmpty()) {
-                                            pendingInstallVersion = version
-                                            installSelection = emptySet()
-                                            showInstallPicker = true
-                                        } else installVersion(context, scope, installer, version, gameDirectories, selectedDirectoryIds, { busy = it }, { status = it })
-                                    }) { Text("Скачать") }
+                                    TextButton(onClick = { selectedVersion = version }) {
+                                        Text("Подробнее о версии")
+                                    }
                                 }
-                                TextButton(onClick = { selectedVersion = version }) { Text("Подробнее о версии") }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(2.dp))
+                OutlinedButton(
+                    onClick = { ProjectJournal.share(context) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Экспортировать журнал текстом") }
+            }
+            if (scrollState.value > 0) {
+                FloatingActionButton(
+                    onClick = { scope.launch { scrollState.animateScrollTo(0) } },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
+                ) { Text("↑") }
             }
         }
-
-        Spacer(Modifier.height(2.dp))
-        OutlinedButton(onClick = { ProjectJournal.share(context) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Экспортировать журнал текстом")
-        }
-    }
-    if (scrollState.value > 0) {
-        FloatingActionButton(
-            onClick = { scope.launch { scrollState.animateScrollTo(0) } },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-        ) { Text("↑") }
-    }
     }
 
     if (showFilters) {
