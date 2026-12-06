@@ -30,6 +30,8 @@ import coil.compose.AsyncImage
 import java.io.File
 import com.koss.amethystmodbrowser.data.journal.ProjectJournal
 import com.koss.amethystmodbrowser.data.modrinth.ModrinthCatalogRepository
+import com.koss.amethystmodbrowser.data.curseforge.CurseForgeCatalogRepository
+import com.koss.amethystmodbrowser.domain.repository.ModCatalogRepository
 import com.koss.amethystmodbrowser.domain.model.ModLoader
 import com.koss.amethystmodbrowser.domain.model.ModPlatform
 import com.koss.amethystmodbrowser.domain.model.ModProject
@@ -50,19 +52,34 @@ private const val SEARCH_PAGE_SIZE = 30
 fun ModrinthBrowserScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val catalog = remember { ModrinthCatalogRepository() }
-    val installer = remember(context) { ModDownloadInstaller(context) }
     val prefs = remember(context) { context.getSharedPreferences(ACCESS_PREFS, Context.MODE_PRIVATE) }
-    val modImageLoader = remember(context) {
-        ImageLoader.Builder(context)
+    val modrinthCatalog = remember { ModrinthCatalogRepository() }
+    val curseForgeCatalog = remember { CurseForgeCatalogRepository {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getString("curseforge_api_key", "").orEmpty()
+    } }
+    val installer = remember(context) {
+        ModDownloadInstaller(context) {
+            context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getString("curseforge_api_key", "").orEmpty()
+        }
+    }
+    var platform by remember { mutableStateOf(ModPlatform.MODRINTH) }
+    val catalog: ModCatalogRepository = if (platform == ModPlatform.MODRINTH) modrinthCatalog else curseForgeCatalog
+    // CurseForge API content must not be persisted in an on-disk image cache.
+    // Modrinth keeps its existing image cache independently.
+    val modImageLoader = remember(context, platform) {
+        val builder = ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder(context).maxSizePercent(0.12).build() }
-            .diskCache {
+        if (platform == ModPlatform.MODRINTH) {
+            builder.diskCache {
                 DiskCache.Builder()
                     .directory(File(context.cacheDir, "modrinth-image-cache"))
                     .maxSizeBytes(24L * 1024L * 1024L)
                     .build()
             }
-            .build()
+        }
+        builder.build()
     }
 
     val gameDirectories = GameProfilesSession.directories
@@ -122,6 +139,7 @@ fun ModrinthBrowserScreen() {
         openSource = if (openSourceOnly) true else null,
         license = selectedLicense.ifBlank { null },
         sortOrder = sortOrder,
+        platform = platform,
         limit = SEARCH_PAGE_SIZE,
         offset = offset
     )
@@ -133,14 +151,14 @@ fun ModrinthBrowserScreen() {
         hasMore = false
         nextOffset = 0
         ProjectJournal.log(
-            context, component = "Modrinth", event = "Search started",
+            context, component = platform.name, event = "Search started",
             details = "query='${searchText.ifBlank { "popular mods" }}'; popular=$popular; version=$gameVersion; loader=$loader; selectedBuilds=$selectedDirectoryIds"
         )
         scope.launch {
             searchListState.scrollToItem(0)
             val result = catalog.search(buildSearchQuery(popular, 0))
             projects = result.getOrElse {
-                status = "Ошибка Modrinth: ${it.message}"
+                status = "Ошибка ${platform.name}: ${it.message}"
                 emptyList()
             }
             nextOffset = projects.size
@@ -149,7 +167,7 @@ fun ModrinthBrowserScreen() {
             ProjectJournal.log(
                 context,
                 level = if (result.isSuccess) "INFO" else "ERROR",
-                component = "Modrinth",
+                component = platform.name,
                 event = "Search completed",
                 details = "query='${searchText.ifBlank { "popular mods" }}'; popular=$popular; resultCount=${projects.size}; filters=version:$gameVersion,loader:$loader,categories:$selectedCategories; status=$status",
                 error = result.exceptionOrNull()
@@ -174,13 +192,13 @@ fun ModrinthBrowserScreen() {
                 hasMore = false
                 status = "Не удалось загрузить следующую страницу: ${result.exceptionOrNull()?.message}"
                 ProjectJournal.log(
-                    context, "ERROR", "Modrinth", "Next page failed",
+                    context, "ERROR", platform.name, "Next page failed",
                     "offset=$offset; message=${result.exceptionOrNull()?.message}",
                     result.exceptionOrNull()
                 )
             }
             if (result.isSuccess) {
-                ProjectJournal.log(context, component = "Modrinth", event = "Next page loaded", details = "offset=$offset; received=${result.getOrDefault(emptyList()).size}; total=${projects.size}")
+                ProjectJournal.log(context, component = platform.name, event = "Next page loaded", details = "offset=$offset; received=${result.getOrDefault(emptyList()).size}; total=${projects.size}")
             }
             loadingMore = false
         }
@@ -203,7 +221,7 @@ fun ModrinthBrowserScreen() {
             ProjectJournal.log(
                 context,
                 level = if (versionResult.isSuccess && descriptionResult.isSuccess) "INFO" else "WARN",
-                component = "Modrinth",
+                component = platform.name,
                 event = "Project opened",
                 details = "project=${project.title}; slug=${project.slug}; descriptionOk=${descriptionResult.isSuccess}; versionsOk=${versionResult.isSuccess}; versions=${versions.size}",
                 error = versionResult.exceptionOrNull() ?: descriptionResult.exceptionOrNull()
@@ -224,11 +242,24 @@ fun ModrinthBrowserScreen() {
         }
     }
 
-    LaunchedEffect(Unit) {
-        catalog.getGameVersions().onSuccess { gameVersionOptions = listOf("Любая") + it }
-        catalog.getCategories().onSuccess { categoryOptions = it }
-        catalog.getLoaders().onSuccess { loaderOptions = listOf("Любой") + it }
-        catalog.getLicenses().onSuccess { licenseOptions = it }
+    LaunchedEffect(platform) {
+        projects = emptyList()
+        selectedProject = null
+        versions = emptyList()
+        nextOffset = 0
+        hasMore = false
+        if (platform == ModPlatform.CURSEFORGE &&
+            context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+                .getString("curseforge_api_key", "").isNullOrBlank()
+        ) {
+            status = "Добавь CurseForge API key в Настройки → CurseForge API."
+        } else {
+            catalog.getGameVersions().onSuccess { gameVersionOptions = listOf("Любая") + it }
+                .onFailure { status = "Не удалось загрузить версии Minecraft: ${it.message}" }
+            catalog.getCategories().onSuccess { categoryOptions = it }
+            catalog.getLoaders().onSuccess { loaderOptions = listOf("Любой") + it }
+            catalog.getLicenses().onSuccess { licenseOptions = it }
+        }
     }
 
 
@@ -242,6 +273,18 @@ fun ModrinthBrowserScreen() {
                 item(key = "search-controls") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Поиск модов", style = MaterialTheme.typography.headlineSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = platform == ModPlatform.MODRINTH,
+                                onClick = { platform = ModPlatform.MODRINTH },
+                                label = { Text("Modrinth") }
+                            )
+                            FilterChip(
+                                selected = platform == ModPlatform.CURSEFORGE,
+                                onClick = { platform = ModPlatform.CURSEFORGE },
+                                label = { Text("CurseForge") }
+                            )
+                        }
                         OutlinedTextField(
                             value = searchText, onValueChange = { searchText = it },
                             modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -373,6 +416,7 @@ fun ModrinthBrowserScreen() {
                     MarkdownDescription(
                         projectBody.ifBlank { "Описание отсутствует." },
                         darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                        disableHttpCache = platform == ModPlatform.CURSEFORGE,
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
                 } else {
@@ -435,7 +479,7 @@ fun ModrinthBrowserScreen() {
     if (showFilters) {
         AlertDialog(
             onDismissRequest = { showFilters = false },
-            title = { Text("Фильтры Modrinth") },
+            title = { Text("Фильтры ${platform.name}") },
             text = {
                 Column(
                     Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
@@ -512,6 +556,7 @@ fun ModrinthBrowserScreen() {
                             Text(category)
                         }
                     }
+                    if (platform == ModPlatform.MODRINTH) {
                     HorizontalDivider()
                     Text("Сторона клиента", style = MaterialTheme.typography.titleSmall)
                     Box {
@@ -546,6 +591,7 @@ fun ModrinthBrowserScreen() {
                                 DropdownMenuItem(text = { Text(option.second) }, onClick = { selectedLicense = option.first; licenseExpanded = false })
                             }
                         }
+                    }
                     }
                     Text("Сортировка", style = MaterialTheme.typography.titleSmall)
                     Box {
@@ -744,7 +790,12 @@ private fun installVersion(
 }
 
 @Composable
-private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: Modifier = Modifier) {
+private fun MarkdownDescription(
+    markdown: String,
+    darkTheme: Boolean,
+    disableHttpCache: Boolean,
+    modifier: Modifier = Modifier
+) {
     val background = if (darkTheme) "#000000" else "#ffffff"
     val foreground = if (darkTheme) "#f5f5f5" else "#171717"
     val html = remember(markdown, darkTheme) { markdownToSafeHtml(markdown, background, foreground) }
@@ -754,6 +805,11 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: 
             WebView(context).apply {
                 settings.javaScriptEnabled = false
                 settings.domStorageEnabled = false
+                settings.cacheMode = if (disableHttpCache) {
+                    android.webkit.WebSettings.LOAD_NO_CACHE
+                } else {
+                    android.webkit.WebSettings.LOAD_DEFAULT
+                }
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.loadsImagesAutomatically = true
@@ -767,6 +823,11 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: 
             }
         },
         update = { webView ->
+            webView.settings.cacheMode = if (disableHttpCache) {
+                android.webkit.WebSettings.LOAD_NO_CACHE
+            } else {
+                android.webkit.WebSettings.LOAD_DEFAULT
+            }
             // Compose may recompose while the user scrolls. Reloading identical HTML
             // resets the WebView's internal scroll position, so only load changed content.
             if (webView.tag != html) {
