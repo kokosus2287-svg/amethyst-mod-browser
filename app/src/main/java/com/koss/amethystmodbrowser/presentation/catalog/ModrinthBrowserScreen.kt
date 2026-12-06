@@ -470,7 +470,7 @@ private fun installVersion(
             val result = withContext(Dispatchers.IO) { installer.downloadAndInstall(version, target.directory) }
             result.onSuccess {
                 successCount++
-                ProjectJournal.append(context, "Установка мода", "Версия='${version.versionName}'; файл='${it.fileName}'; папка='${target.uri}'")
+                ProjectJournal.append(context, "Установка мода", "Версия='${version.versionName}'; файл='${it.fileName}'; папка='${target.directory.uri}'")
             }.onFailure {
                 ProjectJournal.append(context, "Ошибка установки", "${version.fileName}: ${it.message}")
                 setStatus("Ошибка установки в ${target.name}: ${it.message}")
@@ -506,7 +506,7 @@ private fun scanDirectories(
 private fun MarkdownDescription(markdown: String) {
     val html = remember(markdown) { markdownToSafeHtml(markdown) }
     AndroidView(
-        modifier = Modifier.fillMaxWidth().weight(1f),
+        modifier = Modifier.fillMaxWidth().height(420.dp),
         factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = false
