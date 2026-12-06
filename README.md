@@ -1,10 +1,10 @@
 # Amethyst Mod Browser
 
-Android companion application for Minecraft Java Edition. This repository stage is focused on finding a working, device-tested way to access Amethyst / Amethyst Offline game files. Mod catalog search, downloads, and installation are intentionally out of scope for this commit.
+Android companion application for Minecraft Java Edition. Version 0.4.0 adds the first Modrinth search and SAF-based installation flow on top of the access diagnostics.
 
-## Current stage: launcher access diagnostics
+## Current stage: Modrinth search and SAF installation
 
-The app exposes independent tests for the following routes:
+The app exposes a Modrinth browser on the Overview tab and independent access tests on the Access tab. Modrinth search supports project type=mod, text search, Minecraft-version and loader facets. The first install flow chooses the newest version matching the entered Minecraft version/loader, downloads it, verifies SHA-256 when Modrinth supplies it, and copies it into the selected game's `mods` directory through the user's SAF tree grant. A missing `mods` directory is created only after the user starts installation. Existing files are not overwritten.
 
 1. **SAF directory tree** — launches `ACTION_OPEN_DOCUMENT_TREE`, stores a persistable grant when the provider supplies one, lists the selected directory, and can create/read/delete a temporary diagnostic file.
 2. **SAF single document** — launches `ACTION_OPEN_DOCUMENT`, opens a selected JAR, and tries to persist its URI grant.
@@ -27,7 +27,7 @@ Installed launcher candidates are discovered by their visible app label or packa
 - A DocumentsProvider protected by `android.permission.MANAGE_DOCUMENTS` is intended to be mediated by system DocumentsUI. The app must not call it directly; SAF user selection grants narrow URI access.
 - Shizuku in this build is intentionally tested in ADB mode (UID 2000), not root. ADB-shell capabilities can still vary by Android release and OEM implementation.
 - Existing Amethyst code that selects a `.jar` uses that file to launch a Java installer UI. It is not evidence of ordinary single-mod installation into the selected profile's `mods` directory.
-- The diagnostic screen never scans Minecraft mods, edits launcher profiles, copies files into game folders, or installs anything.
+- The game-directory scanner recursively inspects the SAF tree (bounded depth and directory count), recognizes common Minecraft directory markers, and reads `launcher_profiles.json` `gameDir` entries where those paths resolve inside the granted tree. It does not require the directory to be named `.minecraft`. Unrecognized empty folders cannot be reliably identified as game instances. The scanner does not modify launcher profiles or existing game files.
 
 ## Shizuku setup
 
@@ -50,6 +50,10 @@ Run these checks on the target iQOO device, not only in an emulator:
 9. From a file manager, use Share on a harmless test JAR and select Amethyst Mod Browser. Confirm the copy appears in the private inbox. This does not test mod installation.
 10. Compare all results. Do not select an installation architecture until at least one route has passed on the actual device.
 
+## Project journal
+
+The app keeps a bounded local text journal of Modrinth searches, discovered game directories, successful installs, and install errors. **Export** uses Android Share with `text/plain` and places the journal in `EXTRA_TEXT`; it does not create or attach an export file.
+
 ## Build and tests
 
 The repository currently has no Gradle wrapper. With JDK 17 and a compatible Gradle 8.13 installation:
@@ -58,8 +62,8 @@ The repository currently has no Gradle wrapper. With JDK 17 and a compatible Gra
 gradle testDebugUnitTest assembleDebug
 ```
 
-Unit tests cover the pure path-access classification rules. SAF, package discovery, MANAGE_EXTERNAL_STORAGE, and Shizuku require device testing and cannot be proven by JVM unit tests alone.
+Unit tests cover the pure path-access classification rules. SAF, package discovery, MANAGE_EXTERNAL_STORAGE, and Shizuku require device testing and cannot be proven by JVM unit tests alone. Modrinth API and SAF installation also require an on-device test with a real selected game folder.
 
 ## Existing foundation
 
-The project remains a single Android app module using Kotlin, Jetpack Compose, and Material 3. Modrinth/CurseForge adapters, local mod library, compatibility logic, and launcher installation adapters will be implemented only after the access tests identify a working route.
+The project remains a single Android app module using Kotlin, Jetpack Compose, and Material 3. CurseForge, full compatibility/dependency resolution, profile-aware installation history, local library deduplication, and richer version selection remain future work.
