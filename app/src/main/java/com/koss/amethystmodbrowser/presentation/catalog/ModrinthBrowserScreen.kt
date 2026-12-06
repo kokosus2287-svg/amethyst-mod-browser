@@ -66,16 +66,20 @@ fun ModrinthBrowserScreen() {
     }
     var platform by remember { mutableStateOf(ModPlatform.MODRINTH) }
     val catalog: ModCatalogRepository = if (platform == ModPlatform.MODRINTH) modrinthCatalog else curseForgeCatalog
-    val modImageLoader = remember(context) {
-        ImageLoader.Builder(context)
+    // CurseForge API content must not be persisted in an on-disk image cache.
+    // Modrinth keeps its existing image cache independently.
+    val modImageLoader = remember(context, platform) {
+        val builder = ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder(context).maxSizePercent(0.12).build() }
-            .diskCache {
+        if (platform == ModPlatform.MODRINTH) {
+            builder.diskCache {
                 DiskCache.Builder()
                     .directory(File(context.cacheDir, "modrinth-image-cache"))
                     .maxSizeBytes(24L * 1024L * 1024L)
                     .build()
             }
-            .build()
+        }
+        builder.build()
     }
 
     val gameDirectories = GameProfilesSession.directories
@@ -412,6 +416,7 @@ fun ModrinthBrowserScreen() {
                     MarkdownDescription(
                         projectBody.ifBlank { "Описание отсутствует." },
                         darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f,
+                        disableHttpCache = platform == ModPlatform.CURSEFORGE,
                         modifier = Modifier.weight(1f).fillMaxWidth()
                     )
                 } else {
@@ -785,7 +790,12 @@ private fun installVersion(
 }
 
 @Composable
-private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: Modifier = Modifier) {
+private fun MarkdownDescription(
+    markdown: String,
+    darkTheme: Boolean,
+    disableHttpCache: Boolean,
+    modifier: Modifier = Modifier
+) {
     val background = if (darkTheme) "#000000" else "#ffffff"
     val foreground = if (darkTheme) "#f5f5f5" else "#171717"
     val html = remember(markdown, darkTheme) { markdownToSafeHtml(markdown, background, foreground) }
@@ -795,6 +805,11 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: 
             WebView(context).apply {
                 settings.javaScriptEnabled = false
                 settings.domStorageEnabled = false
+                settings.cacheMode = if (disableHttpCache) {
+                    android.webkit.WebSettings.LOAD_NO_CACHE
+                } else {
+                    android.webkit.WebSettings.LOAD_DEFAULT
+                }
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.loadsImagesAutomatically = true
@@ -808,6 +823,11 @@ private fun MarkdownDescription(markdown: String, darkTheme: Boolean, modifier: 
             }
         },
         update = { webView ->
+            webView.settings.cacheMode = if (disableHttpCache) {
+                android.webkit.WebSettings.LOAD_NO_CACHE
+            } else {
+                android.webkit.WebSettings.LOAD_DEFAULT
+            }
             // Compose may recompose while the user scrolls. Reloading identical HTML
             // resets the WebView's internal scroll position, so only load changed content.
             if (webView.tag != html) {
