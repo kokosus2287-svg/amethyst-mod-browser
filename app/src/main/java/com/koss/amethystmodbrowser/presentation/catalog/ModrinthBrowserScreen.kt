@@ -85,7 +85,6 @@ fun ModrinthBrowserScreen() {
 
     val selectedDirectories = gameDirectories.filter { it.id in selectedDirectoryIds }
     val scrollState = rememberScrollState()
-    val scrollState = rememberScrollState()
 
     fun runSearch(popular: Boolean = false) {
         busy = true
