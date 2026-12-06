@@ -94,6 +94,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                                 "forge" -> add(ModLoader.FORGE)
                                 "neoforge" -> add(ModLoader.NEOFORGE)
                                 "quilt" -> add(ModLoader.QUILT)
+                                "vanilla" -> add(ModLoader.VANILLA)
                             }
                         }
                     }
@@ -137,17 +138,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
     }
 
     override suspend fun getLoaders(): Result<List<String>> = requestResult {
-        val json = getJsonArray("https://api.modrinth.com/v2/tag/loader")
-        buildList {
-            for (i in 0 until json.length()) {
-                val item = json.optJSONObject(i) ?: continue
-                val supportedTypes = item.optJSONArray("supported_project_types") ?: continue
-                val supportsMods = (0 until supportedTypes.length())
-                    .any { supportedTypes.optString(it) == "mod" }
-                if (!supportsMods) continue
-                item.optString("name").takeIf { it.isNotBlank() }?.let(::add)
-            }
-        }.distinct().sorted()
+        parseModrinthLoaderNames(getJsonArray("https://api.modrinth.com/v2/tag/loader"))
     }
 
     override suspend fun getLicenses(): Result<List<Pair<String, String>>> = requestResult {
@@ -180,7 +171,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "AmethystModBrowser/0.4.0 (Android)")
+            setRequestProperty("User-Agent", "kokosus2287-svg/AmethystModBrowser/0.5.2 (Android)")
             setRequestProperty("Accept", "application/json")
         }
         try {
@@ -194,3 +185,16 @@ class ModrinthCatalogRepository : ModCatalogRepository {
         }
     }
 }
+
+
+internal fun parseModrinthLoaderNames(json: org.json.JSONArray): List<String> =
+    buildList {
+        for (index in 0 until json.length()) {
+            val item = json.optJSONObject(index) ?: continue
+            val supportedTypes = item.optJSONArray("supported_project_types") ?: continue
+            val supportsMods = (0 until supportedTypes.length())
+                .any { supportedTypes.optString(it) == "mod" }
+            if (!supportsMods) continue
+            item.optString("name").takeIf { it.isNotBlank() }?.let(::add)
+        }
+    }.distinct().sorted()
