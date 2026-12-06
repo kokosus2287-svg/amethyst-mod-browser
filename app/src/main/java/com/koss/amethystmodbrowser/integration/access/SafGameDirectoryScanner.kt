@@ -75,6 +75,8 @@ object SafGameDirectoryScanner {
                             }
                             val minecraftVersion = detectMinecraftVersion(versionId, metadata)
                             val detectedLoader = detectLoader(versionId, metadata)
+                            // Replace a heuristic entry for this same folder with the authoritative launcher profile.
+                            results.remove(gameDirectory.uri.toString())
                             val profileDirectoryId = "${profileId}:${gameDirectory.uri}"
                             results[profileDirectoryId] = DiscoveredGameDirectory(
                                 id = profileDirectoryId,
