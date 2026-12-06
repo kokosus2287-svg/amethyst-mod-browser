@@ -75,6 +75,14 @@ object SafGameDirectoryScanner {
                             }
                             val minecraftVersion = detectMinecraftVersion(versionId, metadata)
                             val detectedLoader = detectLoader(versionId, metadata)
+                            val profileName = profile.optString("name").trim().takeIf { it.isNotBlank() }
+                            val displayName = profileName ?: buildString {
+                                if (minecraftVersion != null) append(minecraftVersion)
+                                if (detectedLoader != null && detectedLoader != ModLoader.VANILLA) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append(detectedLoader.name.lowercase().replaceFirstChar { it.uppercase() })
+                                }
+                            }.ifBlank { gameDirectory.name ?: "Minecraft profile" }
                             // Launcher profile data is authoritative: remove any heuristic entry
                             // for this physical folder, regardless of scan order.
                             results.entries.removeAll { (resultId, result) ->
@@ -84,13 +92,12 @@ object SafGameDirectoryScanner {
                             val profileDirectoryId = "${profileId}:${gameDirectory.uri}"
                             results[profileDirectoryId] = DiscoveredGameDirectory(
                                 id = profileDirectoryId,
-                                name = profile.optString("name").ifBlank {
-                                    gameDirectory.name ?: "Minecraft profile"
-                                },
+                                name = displayName,
                                 directory = gameDirectory,
                                 modsDirectory = mods,
                                 evidence = buildString {
-                                    append("Профиль из launcher_profiles.json")
+                                    append("Профиль из launcher_profiles.json: ")
+                                    append(profileId)
                                     append(" • Minecraft: ")
                                     append(minecraftVersion ?: "не удалось определить")
                                     append(" • Загрузчик: ")
@@ -124,12 +131,14 @@ object SafGameDirectoryScanner {
                     it.directory.uri.toString() == directory.uri.toString()
                 }) {
                 val mods = dirs.firstOrNull { it.name.equals("mods", ignoreCase = true) }
-                val versionIds = directory.findFile("versions")
-                    ?.takeIf { it.isDirectory }
-                    ?.listFiles()
-                    ?.filter { it.isDirectory }
-                    ?.mapNotNull { it.name }
-                    .orEmpty()
+                val versionIds = runCatching {
+                    directory.findFile("versions")
+                        ?.takeIf { it.isDirectory }
+                        ?.listFiles()
+                        ?.filter { it.isDirectory }
+                        ?.mapNotNull { it.name }
+                        .orEmpty()
+                }.getOrDefault(emptyList())
                 val inferredVersionId = selectUnambiguousVersionId(versionIds, folderName)
                 val inferredMetadata = inferredVersionId?.let {
                     readVersionMetadata(context, directory, it, directory)
