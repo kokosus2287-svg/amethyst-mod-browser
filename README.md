@@ -1,10 +1,10 @@
 # Amethyst Mod Browser
 
-Android companion application for Minecraft Java Edition. Version 0.4.0 adds the first Modrinth search and SAF-based installation flow on top of the access diagnostics.
+Android companion application for Minecraft Java Edition. Version 0.5.0 adds a Modrinth project page, version details and multi-profile compatibility checks.
 
 ## Current stage: Modrinth search and SAF installation
 
-The app exposes a Modrinth browser on the Overview tab and independent access tests on the Access tab. Modrinth search supports project type=mod, text search, Minecraft-version and loader facets. The first install flow chooses the newest version matching the entered Minecraft version/loader, downloads it, verifies SHA-256 when Modrinth supplies it, and copies it into the selected game's `mods` directory through the user's SAF tree grant. A missing `mods` directory is created only after the user starts installation. Existing files are not overwritten.
+The app exposes a Modrinth browser on the Overview tab and independent access tests on the Access tab. Search results show project icons; the project page has Description and Versions tabs. Descriptions render basic Markdown and remote images. Version details include changelog, Minecraft versions, loaders, release type and publication date. Minecraft versions are loaded from Modrinth's game-version tags. Favorites are stored locally. The version picker shows a dedicated download action for each version and checks compatibility against every selected profile. When no profile is selected, the install action asks the user to choose one or more profiles. Installation downloads the selected version and copies it into each selected game's `mods` directory through the user's SAF tree grant. A missing `mods` directory is created only after the user starts installation. Existing files are not overwritten.
 
 1. **SAF directory tree** — launches `ACTION_OPEN_DOCUMENT_TREE`, stores a persistable grant when the provider supplies one, lists the selected directory, and can create/read/delete a temporary diagnostic file.
 2. **SAF single document** — launches `ACTION_OPEN_DOCUMENT`, opens a selected JAR, and tries to persist its URI grant.
@@ -27,7 +27,7 @@ Installed launcher candidates are discovered by their visible app label or packa
 - A DocumentsProvider protected by `android.permission.MANAGE_DOCUMENTS` is intended to be mediated by system DocumentsUI. The app must not call it directly; SAF user selection grants narrow URI access.
 - Shizuku in this build is intentionally tested in ADB mode (UID 2000), not root. ADB-shell capabilities can still vary by Android release and OEM implementation.
 - Existing Amethyst code that selects a `.jar` uses that file to launch a Java installer UI. It is not evidence of ordinary single-mod installation into the selected profile's `mods` directory.
-- The game-directory scanner recursively inspects the SAF tree (bounded depth and directory count), recognizes common Minecraft directory markers, and reads `launcher_profiles.json` `gameDir` entries where those paths resolve inside the granted tree. It does not require the directory to be named `.minecraft`. Unrecognized empty folders cannot be reliably identified as game instances. The scanner does not modify launcher profiles or existing game files.
+- The game-directory scanner recursively inspects the SAF tree (bounded depth and directory count), recognizes common Minecraft directory markers, and reads `launcher_profiles.json` `gameDir` and `lastVersionId` entries where those paths resolve inside the granted tree. The `.minecraft` launcher root is not classified as a profile just because it contains `versions`; profiles are discovered through their declared `gameDir`. Compatibility is conservative: if a selected profile's Minecraft version or loader cannot be identified, the app does not enable installation for that profile. A version must match every selected profile. The scanner does not modify launcher profiles or existing game files.
 
 ## Shizuku setup
 
@@ -66,4 +66,4 @@ Unit tests cover the pure path-access classification rules. SAF, package discove
 
 ## Existing foundation
 
-The project remains a single Android app module using Kotlin, Jetpack Compose, and Material 3. CurseForge, full compatibility/dependency resolution, profile-aware installation history, local library deduplication, and richer version selection remain future work.
+The project remains a single Android app module using Kotlin, Jetpack Compose, and Material 3. CurseForge, dependency installation, conflict resolution, complete compatibility metadata for arbitrary folders without launcher profiles, offline mode, profile-aware installation history, and local library deduplication remain future work.
