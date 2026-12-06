@@ -3,6 +3,7 @@ package com.koss.amethystmodbrowser.integration.download
 import android.content.Context
 import androidx.documentfile.provider.DocumentFile
 import com.koss.amethystmodbrowser.domain.model.ModVersion
+import com.koss.amethystmodbrowser.data.library.ModVersionStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -53,8 +54,12 @@ class ModDownloadInstaller(private val context: Context) {
             digest.digest().joinToString("") { "%02x".format(it) }
         }
         version.sha256?.let { expected ->
-            check(expected.equals(hash, ignoreCase = true)) { "SHA-256 загруженного файла не совпал с Modrinth" }
+            check(expected.equals(hash, ignoreCase = true)) { "SHA-256 загруженного файла не совпал с каталогом модов" }
         }
+
+        // Preserve the verified original before touching the target build.
+        val versionStore = ModVersionStore(context)
+        versionStore.saveDownloaded(version, temp)
 
         val mods = gameDirectory.findFile("mods")?.takeIf { it.isDirectory }
             ?: gameDirectory.createDirectory("mods")
@@ -70,6 +75,7 @@ class ModDownloadInstaller(private val context: Context) {
             context.contentResolver.openOutputStream(destination.uri, "wt")?.use { output ->
                 temp.inputStream().use { it.copyTo(output) }
             } ?: error("Не удалось открыть файл назначения для записи")
+            versionStore.markInstalled(hash, gameDirectory.uri.toString())
             InstalledModResult(fileName, hash, temp.length(), destination.uri.toString())
         } catch (error: Exception) {
             destination.delete()
