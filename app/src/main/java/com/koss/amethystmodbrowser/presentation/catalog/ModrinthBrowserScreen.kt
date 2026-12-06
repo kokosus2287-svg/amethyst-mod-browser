@@ -136,6 +136,7 @@ fun ModrinthBrowserScreen() {
         hasMore = false
         nextOffset = 0
         scope.launch {
+            searchListState.scrollToItem(0)
             val result = catalog.search(buildSearchQuery(popular, 0))
             projects = result.getOrElse {
                 status = "Ошибка Modrinth: ${it.message}"
