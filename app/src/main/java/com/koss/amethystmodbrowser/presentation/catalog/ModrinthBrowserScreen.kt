@@ -808,31 +808,50 @@ private fun installVersion(
     installer: ModDownloadInstaller,
     version: ModVersion,
     directories: List<DiscoveredGameDirectory>,
-    selectedIds: Set<String>,
+    target: DiscoveredGameDirectory,
     setBusy: (Boolean) -> Unit,
     setStatus: (String) -> Unit
 ) {
-    val targets = directories.filter { it.id in selectedIds }
-        .distinctBy { it.directory.uri.toString() }
-    if (targets.isEmpty()) { setStatus("Сначала выбери сборку."); return }
     setBusy(true)
     ProjectJournal.log(
-        context, component = "Installer", event = "Installation started",
-        details = "modVersion=${version.versionName}; file=${version.fileName}; targets=${targets.map { it.name + ":" + it.directory.uri }}"
+        context,
+        component = "Installer",
+        event = "Installation started",
+        details = "modVersion=${version.versionName}; file=${version.fileName}; target=${target.name}; buildUri=${target.directory.uri}"
     )
     scope.launch {
-        var successCount = 0
-        for (target in targets) {
-            val result = withContext(Dispatchers.IO) { installer.downloadAndInstall(version, target.directory) }
-            result.onSuccess {
-                successCount++
-                ProjectJournal.log(context, component = "Installer", event = "Mod installed", details = "version=${version.versionName}; file=${it.fileName}; target=${target.directory.uri}")
-            }.onFailure {
-                ProjectJournal.log(context, "ERROR", "Installer", "Mod installation failed", "file=${version.fileName}; target=${target.directory.uri}; message=${it.message}", it)
-                setStatus("Ошибка установки в ${target.name}: ${it.message}")
-            }
+        val result = withContext(Dispatchers.IO) {
+            installer.installOrReuse(
+                version = version,
+                gameDirectory = target.directory,
+                knownBuilds = directories.map { it.directory }
+            )
         }
-        setStatus("Установлено в сборки: $successCount из ${targets.size}.")
+        result.onSuccess { installed ->
+            setStatus(
+                if (installed.reusedLocalCopy) {
+                    "Версия ${version.versionName} скопирована локально в «${target.name}» — трафик не расходовался."
+                } else {
+                    "Версия ${version.versionName} скачана и установлена в «${target.name}»."
+                }
+            )
+            ProjectJournal.log(
+                context,
+                component = "Installer",
+                event = if (installed.reusedLocalCopy) "Saved mod version reused" else "Mod downloaded and installed",
+                details = "version=${version.versionName}; file=${installed.fileName}; target=${target.directory.uri}; sha256=${installed.sha256}; reusedLocalCopy=${installed.reusedLocalCopy}"
+            )
+        }.onFailure { error ->
+            setStatus("Ошибка установки в «${target.name}»: ${error.message}")
+            ProjectJournal.log(
+                context,
+                level = "ERROR",
+                component = "Installer",
+                event = "Mod installation failed",
+                details = "file=${version.fileName}; target=${target.directory.uri}; message=${error.message}",
+                error = error
+            )
+        }
         setBusy(false)
     }
 }
