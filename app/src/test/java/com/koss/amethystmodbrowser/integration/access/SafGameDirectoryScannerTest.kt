@@ -200,4 +200,32 @@ class SafGameDirectoryScannerTest {
             SafGameDirectoryScanner.detectLoader("custom-profile-id", metadata)
         )
     }
+
+    @Test
+    fun latestReleaseAliasResolvesToConcreteManifestVersion() {
+        val manifest = JSONObject(
+            """{"latest":{"release":"1.21.11","snapshot":"26w01a"}}"""
+        )
+        assertEquals(
+            "1.21.11",
+            MinecraftVersionResolver.parseLatestVersionId(manifest, "latest-release")
+        )
+    }
+
+    @Test
+    fun latestSnapshotAliasResolvesToConcreteManifestVersion() {
+        val manifest = JSONObject(
+            """{"latest":{"release":"1.21.11","snapshot":"26w01a"}}"""
+        )
+        assertEquals(
+            "26w01a",
+            MinecraftVersionResolver.parseLatestVersionId(manifest, "latest-snapshot")
+        )
+    }
+
+    @Test
+    fun unknownAliasIsNotTreatedAsMinecraftVersion() {
+        val manifest = JSONObject("""{"latest":{"release":"1.21.11"}}""")
+        assertNull(MinecraftVersionResolver.parseLatestVersionId(manifest, "latest-beta"))
+    }
 }

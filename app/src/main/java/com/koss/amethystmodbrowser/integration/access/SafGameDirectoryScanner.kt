@@ -72,11 +72,16 @@ object SafGameDirectoryScanner {
                                 it.isDirectory && it.name.equals("mods", ignoreCase = true)
                             }
                             val versionId = profile.optString("lastVersionId").takeIf { it.isNotBlank() }
-                            val metadata = versionId?.let {
+                            // Amethyst can leave the symbolic alias in launcher_profiles.json.
+                            // Resolve it against Mojang's official manifest before inspecting metadata.
+                            val aliasResolution = versionId?.let(MinecraftVersionResolver::resolveAlias)
+                            val resolvedVersionId = aliasResolution?.id ?: versionId
+                            val localMetadata = resolvedVersionId?.let {
                                 readVersionMetadata(context, directory, it, gameDirectory)
                             }
-                            val minecraftVersion = detectMinecraftVersion(versionId, metadata)
-                            val detectedLoader = detectLoader(versionId, metadata)
+                            val metadata = localMetadata ?: aliasResolution?.metadata
+                            val minecraftVersion = detectMinecraftVersion(resolvedVersionId, metadata)
+                            val detectedLoader = detectLoader(resolvedVersionId, metadata)
                             val profileName = profile.optString("name").trim().takeIf { it.isNotBlank() }
                             val displayName = resolveDisplayName(
                                 profileName = profileName,
@@ -105,6 +110,10 @@ object SafGameDirectoryScanner {
                                     append(detectedLoader?.name?.lowercase() ?: "не удалось определить")
                                     append(" • lastVersionId: ")
                                     append(versionId ?: "не указан")
+                                    if (resolvedVersionId != versionId) {
+                                        append(" • разрешённая версия: ")
+                                        append(resolvedVersionId)
+                                    }
                                     append(" • JSON версии: ")
                                     append(if (metadata != null) "прочитан" else "не найден")
                                     append(" • mainClass: ")
@@ -122,7 +131,7 @@ object SafGameDirectoryScanner {
                                 level = if (minecraftVersion == null || detectedLoader == null) "WARN" else "INFO",
                                 component = "Game scanner",
                                 event = "Profile inspected",
-                                details = "name=$displayName; profileId=$profileId; gameDir=${gameDirectory.uri}; versionId=$versionId; minecraft=$minecraftVersion; loader=$detectedLoader; metadata=${metadata != null}; mainClass=${metadata?.optString("mainClass")}; libraries=${metadataLibraryNames(metadata)}"
+                                details = "name=$displayName; profileId=$profileId; gameDir=${gameDirectory.uri}; versionId=$versionId; resolvedVersionId=$resolvedVersionId; minecraft=$minecraftVersion; loader=$detectedLoader; metadata=${metadata != null}; metadataSource=${if (localMetadata != null) "local" else if (aliasResolution?.metadata != null) "mojang-manifest" else "missing"}; mainClass=${metadata?.optString("mainClass")}; libraries=${metadataLibraryNames(metadata)}"
                             )
                         }
                     }
