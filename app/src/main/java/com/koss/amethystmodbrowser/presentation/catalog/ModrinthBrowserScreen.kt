@@ -834,19 +834,47 @@ private fun installVersion(
             )
         }
         result.onSuccess { installed ->
+            val dependencyResult = withContext(Dispatchers.IO) {
+                com.koss.amethystmodbrowser.integration.download.ModrinthDependencyInstaller(context)
+                    .installForVersion(
+                        rootVersion = version,
+                        build = target.directory,
+                        minecraftVersion = target.minecraftVersion,
+                        loader = target.loader,
+                        knownBuilds = directories.map { it.directory },
+                        installer = installer
+                    )
+            }
+            val dependencySummary = dependencyResult.fold(
+                { report ->
+                    "Зависимости — скачано: ${report.downloaded}, локально: ${report.reused}, уже было: ${report.alreadyPresent}." +
+                        if (report.warnings.isNotEmpty()) " Замечания: ${report.warnings.take(2).joinToString(" | ")}" else ""
+                },
+                { "Не удалось проверить зависимости: ${it.message}" }
+            )
             setStatus(
-                if (installed.reusedLocalCopy) {
-                    "Версия ${version.versionName} скопирована локально в «${target.name}» — трафик не расходовался."
+                (if (installed.reusedLocalCopy) {
+                    "Версия ${version.versionName} скопирована локально в «${target.name}» — трафик основного мода не расходовался."
                 } else {
                     "Версия ${version.versionName} скачана и установлена в «${target.name}»."
-                }
+                }) + " " + dependencySummary
             )
             ProjectJournal.log(
                 context,
                 component = "Installer",
                 event = if (installed.reusedLocalCopy) "Saved mod version reused" else "Mod downloaded and installed",
-                details = "version=${version.versionName}; file=${installed.fileName}; target=${target.directory.uri}; sha256=${installed.sha256}; reusedLocalCopy=${installed.reusedLocalCopy}"
+                details = "version=${version.versionName}; file=${installed.fileName}; target=${target.directory.uri}; sha256=${installed.sha256}; reusedLocalCopy=${installed.reusedLocalCopy}; dependencies=$dependencySummary"
             )
+            if (dependencyResult.isFailure) {
+                ProjectJournal.log(
+                    context,
+                    level = "ERROR",
+                    component = "Mod dependencies",
+                    event = "Automatic dependency installation failed",
+                    details = "root=${version.projectId}/${version.versionNumber}; target=${target.directory.uri}; message=${dependencyResult.exceptionOrNull()?.message}",
+                    error = dependencyResult.exceptionOrNull()
+                )
+            }
         }.onFailure { error ->
             setStatus("Ошибка установки в «${target.name}»: ${error.message}")
             ProjectJournal.log(

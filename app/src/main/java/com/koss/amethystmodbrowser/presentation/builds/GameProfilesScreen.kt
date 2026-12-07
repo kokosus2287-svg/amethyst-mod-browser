@@ -59,7 +59,7 @@ fun GameProfilesScreen() {
     }
 
     if (openedBuild != null) {
-        GameBuildDetailScreen(directory = openedBuild!!, onBack = { openedBuild = null })
+        GameBuildDetailScreen(directory = openedBuild!!, knownBuilds = GameProfilesSession.directories.map { it.directory }, onBack = { openedBuild = null })
     } else {
         fun scan(uri: Uri) {
             busy = true

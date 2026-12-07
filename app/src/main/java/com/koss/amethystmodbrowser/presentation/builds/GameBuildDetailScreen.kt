@@ -39,7 +39,7 @@ import java.util.zip.ZipOutputStream
 private data class ModJarInfo(val fileName: String, val displayName: String, val version: String?, val modId: String?)
 
 @Composable
-fun GameBuildDetailScreen(directory: DiscoveredGameDirectory, onBack: () -> Unit) {
+fun GameBuildDetailScreen(directory: DiscoveredGameDirectory, knownBuilds: List<androidx.documentfile.provider.DocumentFile>, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var mods by remember(directory.id) { mutableStateOf<List<ModJarInfo>>(emptyList()) }
@@ -48,6 +48,8 @@ fun GameBuildDetailScreen(directory: DiscoveredGameDirectory, onBack: () -> Unit
     var exporting by remember { mutableStateOf(false) }
     var exportMessage by remember { mutableStateOf<String?>(null) }
     var showAllEvidence by remember { mutableStateOf(false) }
+    var downloadingDependencies by remember { mutableStateOf(false) }
+    var dependencyMessage by remember { mutableStateOf<String?>(null) }
 
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) {
@@ -116,6 +118,46 @@ fun GameBuildDetailScreen(directory: DiscoveredGameDirectory, onBack: () -> Unit
                 Text("Моды (${mods.size})", style = MaterialTheme.typography.titleMedium)
                 if (directory.modsDirectory == null) Text("Папка mods ещё не создана.")
                 else if (mods.isEmpty()) Text("JAR-моды не найдены.")
+            }
+            item {
+                Button(
+                    enabled = mods.isNotEmpty() && !downloadingDependencies,
+                    onClick = {
+                        downloadingDependencies = true
+                        dependencyMessage = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                com.koss.amethystmodbrowser.integration.download.ModrinthDependencyInstaller(context)
+                                    .installForBuild(
+                                        build = directory.directory,
+                                        minecraftVersion = directory.minecraftVersion,
+                                        loader = directory.loader,
+                                        knownBuilds = knownBuilds,
+                                        installer = com.koss.amethystmodbrowser.integration.download.ModDownloadInstaller(context)
+                                    )
+                            }
+                            downloadingDependencies = false
+                            dependencyMessage = result.fold(
+                                { report ->
+                                    "Скачано: ${report.downloaded}; взято локально: ${report.reused}; уже установлено: ${report.alreadyPresent}; не распознано: ${report.unsupported}." +
+                                        if (report.warnings.isNotEmpty()) " Замечания: ${report.warnings.take(3).joinToString(" | ")}" else ""
+                                },
+                                { "Не удалось скачать зависимости: ${it.message}" }
+                            )
+                            ProjectJournal.log(
+                                context,
+                                level = if (result.isSuccess) "INFO" else "ERROR",
+                                component = "Mod dependencies",
+                                event = "Build dependency download",
+                                details = "build=${directory.name}; result=$dependencyMessage",
+                                error = result.exceptionOrNull()
+                            )
+                        }
+                    }
+                ) {
+                    Text(if (downloadingDependencies) "Поиск и установка зависимостей…" else "Скачать зависимости")
+                }
+                dependencyMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             items(mods, key = { it.fileName }) { mod ->
                 Card(Modifier.fillMaxWidth()) {

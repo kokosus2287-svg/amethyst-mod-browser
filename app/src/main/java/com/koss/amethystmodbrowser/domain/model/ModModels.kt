@@ -28,7 +28,8 @@ data class ModVersion(
     val versionNumber: String = versionName,
     val changelog: String = "",
     val datePublished: String = "",
-    val releaseType: String = "release"
+    val releaseType: String = "release",
+    val sha1: String? = null
 )
 
 data class GameProfile(

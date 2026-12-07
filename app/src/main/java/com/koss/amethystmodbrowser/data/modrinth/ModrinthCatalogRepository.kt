@@ -113,7 +113,8 @@ class ModrinthCatalogRepository : ModCatalogRepository {
                             loaders = loaderSet,
                             fileName = file.optString("filename"),
                             downloadUrl = file.optString("url").takeIf(String::isNotBlank),
-                            sha256 = hashes?.optString("sha256")?.takeIf(String::isNotBlank)
+                            sha256 = hashes?.optString("sha256")?.takeIf(String::isNotBlank),
+                            sha1 = hashes?.optString("sha1")?.takeIf(String::isNotBlank)
                         )
                     )
                 }
@@ -171,7 +172,7 @@ class ModrinthCatalogRepository : ModCatalogRepository {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "kokosus2287-svg/AmethystModBrowser/0.5.8 (Android)")
+            setRequestProperty("User-Agent", "kokosus2287-svg/AmethystModBrowser/0.5.9 (Android)")
             setRequestProperty("Accept", "application/json")
         }
         try {
