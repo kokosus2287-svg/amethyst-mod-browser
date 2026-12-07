@@ -109,7 +109,7 @@ class ModrinthDependencyInstaller(private val context: Context) {
                     .getOrNull()
                 if (resolved == null) {
                     warnings += "Не удалось разрешить обязательную зависимость ${dep.projectId ?: dep.versionId ?: "без ID"}."
-                } else if (!compatible(resolved.version, gameVersion, loader)) {
+                } else if (!compatible(resolved.version, gameVersion, loaderName)) {
                     warnings += "Зависимость ${resolved.version.fileName} несовместима с этой сборкой."
                 } else {
                     collect(resolved, depth + 1)
